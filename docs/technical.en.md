@@ -81,6 +81,8 @@ During automatic polishing, you see only the original if Decisions keeps the dra
 
 If polishing cannot run or ACP fails to return a complete reply, you see the original and a brief reason. When you request only the body, you receive the rewritten text on success or the original if it is kept or the rewrite fails. Requests for plain JSON, a single command, or other exact output take precedence.
 
+In a Codex terminal with code mode, the current agent performs the ACP handshake, confirms the model, submits the draft, and formats the reply in one host call. Shell previews carry status and encoded material. Asking to see the original still retrieves the exact text from the conversation locally.
+
 When the full reply arrives, the local formatter uses the original draft retained by the Codex agent to produce the final Markdown. Both the comparison view and text-only delivery preserve Gemini’s chart references, whitespace, and line endings. Codex can retrieve a long formatted message in pages.
 
 ## Outgoing Content, Hooks, and Limits

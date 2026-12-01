@@ -1,6 +1,4 @@
-import { readFileSync } from 'node:fs';
-
-const windowsGuide = new URL('../plugins/codex-polish/skills/codex-polish/references/acp-windows.md', import.meta.url);
+import { windowsAcpLaunchCommand } from '../plugins/codex-polish/skills/codex-polish/scripts/acp_windows_io.mjs';
 
 function shellLiteral(value, platform) {
   return "'" + value.replaceAll("'", platform === 'win32' ? "''" : "'\\''") + "'";
@@ -8,14 +6,9 @@ function shellLiteral(value, platform) {
 
 function terminalInstructions(agyPath, platform) {
   if (platform === 'win32') {
-    // Use the same ConPTY launch command that the Windows terminal test exercises.
-    const guide = readFileSync(windowsGuide, 'utf8');
-    const command = guide.match(/^```powershell\r?\n([\s\S]+?)\r?\n```\r?$/m)?.[1];
-    if (!command?.includes('AGY_PATH_UTF8_BASE64')) throw new Error('missing_windows_acp_launch_command');
-    const encodedPath = Buffer.from(agyPath, 'utf8').toString('base64');
     return [
       'Use exec_command with the system Windows PowerShell as shell, login:false, tty:true and the following literal command:',
-      command.replace('AGY_PATH_UTF8_BASE64', encodedPath),
+      windowsAcpLaunchCommand(agyPath),
       'Wait for acp_console_ready. In this ConPTY, finish each write_stdin JSON frame with the actual ESC character (U+001B) followed by [0;0;10;1;0;1_. This key event supplies one LF. A literal LF on this terminal turns into a carriage return.'
     ].join('\n');
   }

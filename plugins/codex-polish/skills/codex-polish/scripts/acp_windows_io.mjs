@@ -1,4 +1,5 @@
-// Windows ACLs for private configuration and temporary role directories.
+// Private configuration, temporary roles and the native Windows ACP terminal.
+import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 
@@ -38,3 +39,10 @@ ${entries.map(({ path, directory }) => 'Test-PrivatePath ' + psArg(path) + (dire
 export const secureDirectory = path => checkAcl([{ path, directory: true }], true);
 export const checkPrivatePaths = entries => checkAcl(entries);
 export const checkPrivatePath = (path, directory = true) => checkPrivatePaths([{ path, directory }]);
+
+export function windowsAcpLaunchCommand(agyPath) {
+  const guide = readFileSync(new URL('../references/acp-windows.md', import.meta.url), 'utf8');
+  const command = guide.match(/^```powershell\r?\n([\s\S]+?)\r?\n```\r?$/m)?.[1];
+  if (!command?.includes('AGY_PATH_UTF8_BASE64')) throw Error('missing_windows_acp_launch_command');
+  return command.replace('AGY_PATH_UTF8_BASE64', Buffer.from(agyPath, 'utf8').toString('base64'));
+}

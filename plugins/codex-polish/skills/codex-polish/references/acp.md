@@ -2,6 +2,8 @@
 
 当前 agent 用宿主的执行工具启动官方 `agy`，持有它的进程句柄，亲自读写 JSON-RPC。插件的 Node 工具只在本地准备角色、组装材料或解析已经收到的文本。不能把进程或数据流交给插件脚本、ACP 客户端、管道转发器或另一个代理。一次改写只提交一次草稿。
 
+使用 Codex 代码调用时，直接采用 [SKILL.md 中的宿主步骤](../SKILL.md)。以下逐帧说明也可供只有原始进程工具的宿主使用。
+
 ## 启动
 
 1. 使用 `check.agy_path` 指向的官方程序。先运行 `node "<技能>/scripts/acp_workspace.mjs" --cwd "<本轮工作目录>" --trigger auto|explicit`。只发选段时加 `--selection-only`，模型查询或握手测试则只传 `--catalog`。保存返回的 `workspace`、`editor_role_file`、`output_file`、`cleanup_token`。临时目录中已建好角色和空的私有输出文件。

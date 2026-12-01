@@ -20,7 +20,8 @@ test('Codex owns the provider stdin and stdout across model selection and a long
     HOME: dir, USERPROFILE: dir, CODEX_HOME: profile };
   const codex = executable('codex');
   assert.ok(codex, 'requires the Codex CLI');
-  const server = spawn(codex.command, [...codex.args, 'app-server', '--stdio'], { cwd: dir, env });
+  // Keep Codex's background marketplace download out of this offline process-I/O test.
+  const server = spawn(codex.command, [...codex.args, '--disable', 'plugins', 'app-server', '--stdio'], { cwd: dir, env });
   const closed = once(server, 'close');
   const timer = setTimeout(() => server.kill(), 28_000);
   t.after(async () => {

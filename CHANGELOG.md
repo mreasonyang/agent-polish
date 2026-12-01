@@ -2,6 +2,13 @@
 
 [中文使用说明](docs/README.zh-CN.md) · [English README](README.md)
 
+## Codex Polish / AGY Polish 0.0.4-beta.8
+
+- 新安装默认选中「仅手动」，两个插件的 hook 都关闭。普通提问直接作答，点名「说人话」仍可润色。默认安装后，Codex 新聊天也无需审查润色 hook。
+- Fresh installs default to Manual with both plugins’ hooks off. Ordinary questions get a direct reply, and “say it in plain language” still requests an edit. The default Codex install opens new chats without a polish hook review prompt.
+- 在安装向导选择 Normal 或 Turbo 会启用相应插件的 hook。Codex 仍需用户信任。两个包也支持用 `update --hook on` 或 `update --hook off` 单独切换各自的 hook。
+- Choosing Normal or Turbo in setup enables that plugin’s hook. Codex asks the user to trust it. Both installers also accept `update --hook on` and `update --hook off` to change their own hook independently.
+
 ## Codex Polish 0.0.4-beta.5 / AGY Polish 0.0.4-beta.7
 
 - 两个插件共用 Normal 和 Turbo 的内置润色提示词。开启润色后，点名「说人话」会用 Turbo，要求编辑模型按用户的意思改写。自动 Normal 可以保留已经清楚的原稿。

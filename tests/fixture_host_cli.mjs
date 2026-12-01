@@ -12,6 +12,7 @@ const codexProvider = JSON.parse(process.env.POLISH_TEST_CODEX_PROVIDER || '{}')
 const index = '.agents/plugins/marketplace.json';
 const marketName = 'codex-polish-local';
 const pluginId = 'codex-polish@' + marketName;
+const hookKey = pluginId + ':hooks/hooks.json:user_prompt_submit:0:0';
 const codexState = join(profile, 'fake-registration.json');
 const agyPlugins = join(home, '.gemini', 'config', 'plugins');
 const agyConfig = join(dirname(agyPlugins), 'config.json');
@@ -90,7 +91,11 @@ if (args.includes('--version')) {
         ? { data: [model('fixture-other', 'Other model', ['medium'])], nextCursor: null }
         : { data: [model(defaultModel, '模型 Café', ['low', 'xhigh'])], nextCursor: 'next-page' };
     } else if (method === 'hooks/list') {
-      result = { data: [{ hooks: [{ pluginId, eventName: 'userPromptSubmit', enabled: true, trustStatus: 'untrusted' }] }] };
+      const plugin = state().plugin;
+      const manifest = plugin && readJson(join(plugin.installedPath, '.codex-plugin', 'plugin.json'));
+      const registered = plugin?.enabled && manifest.hooks?.hooks === undefined;
+      result = { data: [{ hooks: registered ? [{ pluginId, key: hookKey, eventName: 'userPromptSubmit',
+        enabled: true, trustStatus: 'untrusted' }] : [] }] };
     } else if (method === 'config/read') {
       if (codexProvider.configError) {
         reply({ id, error: { code: -32603, message: codexProvider.configError } });
@@ -102,6 +107,7 @@ if (args.includes('--version')) {
       result = codexProvider.accountResponse ?? { requiresOpenaiAuth: true, account: { type: 'chatgpt' } };
     } else if (method === 'config/value/write') {
       const old = state();
+      assert.equal(params.keyPath, `plugins.${pluginId}.enabled`);
       if (old.plugin) old.plugin.enabled = params.value;
       fs.writeFileSync(codexState, JSON.stringify(old));
       result = { status: 'ok' };

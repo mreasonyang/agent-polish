@@ -12,7 +12,7 @@ npx @kyun.si/agy-polish@beta setup
 
 In Windows PowerShell, use `npx.cmd` in place of `npx`.
 
-Setup starts with **Manual · polish only when asked**. Press Enter to keep it, or select Normal, Turbo, or Off. AGY Polish uses `gpt-6.2-sol` with Extra High reasoning (`xhigh`) by default. In setup, you can also follow your local Codex settings or choose a model and reasoning effort from your provider. Run `setup` again to change your choices, or use `/polish-settings` in Antigravity.
+Setup starts with **Manual · polish only when asked**. In Manual the mode hook defaults to off. Explicit edits such as “说人话” still work. Choosing Normal or Turbo enables the mode hook for automatic edits. Off also skips explicit rewrites. AGY Polish uses `gpt-6.2-sol` with Extra High reasoning (`xhigh`) by default. In setup, you can also follow your local Codex settings or choose a model and reasoning effort from your provider. Run `setup` again to change your choices, or use `/polish-settings` in Antigravity.
 
 Start a new `agy` chat and try `/polish Rewrite the previous reply in two sentences.` If Antigravity asks for permission, allow the `polish_reply` tool.
 
@@ -26,6 +26,6 @@ npx @kyun.si/agy-polish@beta update
 npx @kyun.si/agy-polish@beta uninstall
 ```
 
-AGY Polish keeps your mode and model settings when you update or uninstall the plugin.
+Use `update --hook on` or `update --hook off` to change just the mode hook. Start a new chat after changing it. AGY Polish keeps your mode and model settings when you update or uninstall the plugin.
 
 [Agent Polish source and documentation](https://github.com/mreasonyang/agent-polish) · [Apache-2.0 License](LICENSE)

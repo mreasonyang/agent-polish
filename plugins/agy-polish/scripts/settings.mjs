@@ -3,11 +3,12 @@ import {
   mkdirSync, readFileSync, renameSync, rmSync, writeFileSync
 } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { withWorkspace } from './codex-process.mjs';
 import { withCodexAppServer } from './codex-provider.mjs';
 import { withLock } from './directory-lock.mjs';
+import { automaticMode, setModeHook } from './mode-hook-config.mjs';
 
 const MODES = ['normal', 'turbo', 'manual', 'off'];
 export const DEFAULT_MODEL = 'gpt-6.2-sol';
@@ -71,7 +72,7 @@ function replaceSettings(source, destination) {
   }
 }
 
-export async function writeSettings(patch) {
+export async function writeSettings(patch, hookRoot) {
   if (patch === null || typeof patch !== 'object' || Array.isArray(patch)) {
     throw new Error('Invalid polishing settings patch');
   }
@@ -93,12 +94,28 @@ export async function writeSettings(patch) {
     const stage = join(writer, randomUUID() + '.tmp');
     try {
       writeFileSync(stage, JSON.stringify(document, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
-      replaceSettings(stage, file);
+      const previous = hookRoot && setModeHook(hookRoot, automaticMode(settings.mode));
+      try {
+        replaceSettings(stage, file);
+      } catch (error) {
+        if (hookRoot) setModeHook(hookRoot, previous);
+        throw error;
+      }
       return settings;
     } finally {
       rmSync(stage, { force: true });
     }
   });
+}
+
+function setFromChat(patch) {
+  const root = dirname(import.meta.dirname);
+  const profile = dirname(dirname(root));
+  // Only change the active plugin's installed copy. Source checkouts and npm packages are immutable.
+  const installed = basename(dirname(root)) === 'plugins' && (basename(profile) === '.agents' ||
+    (basename(profile) === 'config' && basename(dirname(profile)) === '.gemini'));
+  if (!patch.mode || !installed) return writeSettings(patch);
+  return withLock(profile, () => writeSettings(patch, root));
 }
 
 export async function listModels({ signal, timeout = 20_000 } = {}) {
@@ -159,7 +176,7 @@ export async function runSettingsCommand([command, ...args]) {
         if (own(patch, key)) throw new Error('Duplicate flag');
         patch[key] = key !== 'mode' && value === 'default' ? null : value;
       }
-      result = await writeSettings(patch);
+      result = await setFromChat(patch);
     } else {
       throw new Error('Invalid command');
     }

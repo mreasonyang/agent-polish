@@ -10,8 +10,9 @@ import { chooseOption, thinkingLabels, waitForCatalog } from './installer_termin
 import { AGY_INSTALL, installAgyBootstrap } from './agy_bootstrap.mjs';
 import {
   AgyInstallError, agyProfile, requireAgyCli, installedAgy, validateAgyBundle,
-  changeAgyPlugin, loadAgySettings, checkCodexProvider
+  changeAgyPlugin, installAgyPlugin, loadAgySettings, checkCodexProvider
 } from './agy_install.mjs';
+import { automaticMode, savedModeHook } from '../plugins/agy-polish/scripts/mode-hook-config.mjs';
 
 const fail = (zh, en) => new AgyInstallError(tr(zh, en));
 
@@ -145,6 +146,10 @@ async function doctorAgy(lang) {
   if (entry) {
     console.log(t('agy-polish 已安装，版本 ', 'agy-polish is installed, version ') + entry.version +
       (entry.enabled ? '' : t('（已停用）', ' (disabled)')));
+    const hook = savedModeHook(entry.path);
+    if (hook !== undefined) console.log(hook
+      ? t('agy-polish-mode hook 已启用。', 'The agy-polish-mode hook is on.')
+      : t('agy-polish-mode hook 已关闭。', 'The agy-polish-mode hook is off.'));
   } else {
     console.log(t('agy-polish 未安装。运行 ', 'agy-polish is not installed. Run ') + agySetupCommand);
   }
@@ -157,7 +162,7 @@ async function doctorAgy(lang) {
   return entry && provider.ready ? 0 : 1;
 }
 
-async function runAgyHost(action, plan, installDependency, lang) {
+async function runAgyHost(action, plan, installDependency, lang, hook) {
   if (action === 'doctor') return doctorAgy(lang);
   const t = (zh, en) => tr(zh, en, lang);
   const settingsHelp = t('可在 Antigravity 对话中输入 /polish-settings 调整模式、模型和思考等级。',
@@ -186,17 +191,17 @@ async function runAgyHost(action, plan, installDependency, lang) {
   requireAgyCli();
   const profile = canonical(agyProfile());
   fs.mkdirSync(profile, { recursive: true, mode: 0o700 });
-  const enabled = await withLock(profile, async () => {
+  const installed = await withLock(profile, async () => {
     const before = installedAgy();
     if (action === 'uninstall') {
       if (before) changeAgyPlugin('uninstall');
       if (installedAgy()) throw fail('agy 仍显示插件已安装，请再试一次卸载。', 'agy still lists the plugin as installed. Run uninstall again.');
       console.log(t('agy-polish 已卸载，模式和模型设置已保留。', 'agy-polish is uninstalled. Your mode and model settings were kept.'));
-      return false;
+      return null;
     }
     if (action === 'update' && !before) {
       console.log(t('agy-polish 未安装。要加装，运行 ', 'agy-polish is not installed. To add it, run ') + agySetupCommand);
-      return false;
+      return null;
     }
     const { path, version } = validateAgyBundle();
     if (before && compareVersions(version, before.version,
@@ -204,9 +209,13 @@ async function runAgyHost(action, plan, installDependency, lang) {
       throw fail('这个包比已安装的 agy-polish 旧。请使用更新的安装包。',
         'This package is older than the installed agy-polish. Use a newer package.');
     }
+    const previousHook = hook === undefined && before && !plan?.patch.mode ? savedModeHook(before.path) : undefined;
+    const hookEnabled = hook === undefined
+      ? previousHook ?? automaticMode(plan?.mode ?? (await loadAgySettings()).current.mode)
+      : hook === 'on';
     // Persist a fresh install's selected mode before agy can load the plugin.
     if (!before) await save();
-    changeAgyPlugin('install', path);
+    installAgyPlugin(path, hookEnabled);
     let entry = installedAgy();
     if (before?.enabled === false && entry?.enabled === true) {
       changeAgyPlugin('disable');
@@ -222,19 +231,21 @@ async function runAgyHost(action, plan, installDependency, lang) {
       : t('agy-polish 已安装，版本 ', 'agy-polish is installed, version ') + version);
     if (!entry.enabled) console.log(t('插件目前仍是停用状态，可在 Antigravity 的插件设置中启用。',
       'The plugin is still disabled. You can enable it in Antigravity plugin settings.'));
-    return entry.enabled;
+    return entry;
   });
   if (!plan) return 0;
-  if (plan.mode === 'off') console.log(enabled ? off + ' ' + settingsHelp : off);
-  else if (enabled) {
+  if (plan.mode === 'off') console.log(installed?.enabled ? off + ' ' + settingsHelp : off);
+  else if (installed?.enabled) {
     const provider = plan.provider ?? await checkCodexProvider(lang);
     if (!provider.ready) console.log(provider.message);
     const start = provider.ready
       ? t('在 Antigravity 中新开对话。', 'Start a new chat in Antigravity.')
       : t('处理上面的 Codex 问题后，在 Antigravity 中新开对话。', 'After resolving the Codex issue above, start a new chat in Antigravity.');
-    const use = plan.mode === 'manual'
-      ? t('输入 /polish，或提问时加一句「请润色」。', 'Use /polish or ask for polishing in your question.')
-      : t('输入 /polish，或像平常一样提问。', 'Use /polish or ask a question as usual.');
+    let use = t('输入 /polish，或像平常一样提问。', 'Use /polish or ask a question as usual.');
+    if (plan.mode === 'manual') use = t('手动润色无需 hook。输入 /polish，或提问时加一句「请润色」。',
+      'Manual polishing works without a hook. Use /polish or ask for polishing in your question.');
+    else if (savedModeHook(installed.path) === false) use = t('模式 hook 已关闭。可直接输入 /polish，或用 update --hook on 开启自动润色。',
+      'The mode hook is off. Use /polish for a single edit, or run update --hook on for automatic edits.');
     console.log(start + ' ' + use);
     console.log(t('看到 MCP 授权提示时，只授权 agy-polish 的 polish_reply 工具。',
       'If Antigravity prompts for MCP approval, approve only the agy-polish tool polish_reply.'));
@@ -245,8 +256,8 @@ async function runAgyHost(action, plan, installDependency, lang) {
 
 function usage(lang) {
   return tr(
-    '用法：agy-polish [setup|update|doctor|uninstall] [--install-agy]\nsetup（默认命令）安装 Antigravity 插件，可选择润色模式、Codex 模型和思考等级。\n--install-agy 可在 setup 或 update 中安装 Google 的 Antigravity CLI。\n-h, --help 显示帮助。',
-    'Usage: agy-polish [setup|update|doctor|uninstall] [--install-agy]\nsetup (default) installs the Antigravity plugin and lets you choose the polishing mode, Codex model and reasoning effort.\n--install-agy can install Google’s Antigravity CLI during setup or update.\n-h, --help shows this help.',
+    '用法：agy-polish [setup|update|doctor|uninstall] [--install-agy] [--hook on|off]\nsetup（默认命令）安装 Antigravity 插件，可选择润色模式、Codex 模型和思考等级。\n--install-agy 可在 setup 或 update 中安装 Google 的 Antigravity CLI。\n--hook on|off 可在 setup 或 update 中单独开关本插件的 hook。\n-h, --help 显示帮助。',
+    'Usage: agy-polish [setup|update|doctor|uninstall] [--install-agy] [--hook on|off]\nsetup (default) installs the Antigravity plugin and lets you choose the polishing mode, Codex model and reasoning effort.\n--install-agy can install Google’s Antigravity CLI during setup or update.\n--hook on|off enables or disables this plugin’s mode hook during setup or update.\n-h, --help shows this help.',
     lang
   );
 }
@@ -257,15 +268,17 @@ export async function main(args = process.argv.slice(2)) {
     console.log(usage(lang));
     return 0;
   }
-  let action, installDependency;
+  let action, installDependency, hook;
   try {
     const { values, positionals } = parseArgs({
       args, allowPositionals: true,
-      options: { 'install-agy': { type: 'boolean' }, advanced: { type: 'boolean' } }
+      options: { 'install-agy': { type: 'boolean' }, advanced: { type: 'boolean' }, hook: { type: 'string' } }
     });
     action = positionals[0] ?? 'setup';
     installDependency = values['install-agy'] ?? false;
+    hook = values.hook;
     if (positionals.length > 1 || !['setup', 'update', 'doctor', 'uninstall'].includes(action) ||
+        (hook !== undefined && (!['on', 'off'].includes(hook) || !['setup', 'update'].includes(action))) ||
         (values.advanced && action !== 'setup') || (installDependency && !['setup', 'update'].includes(action))) {
       throw new Error('invalid installer arguments');
     }
@@ -282,7 +295,7 @@ export async function main(args = process.argv.slice(2)) {
       if (legacy === 'codex-failed') console.log(tr('Antigravity 配置已取消。', 'Antigravity setup was cancelled.', lang));
       return 0;
     }
-    return await runAgyHost(action, plan, installDependency, lang);
+    return await runAgyHost(action, plan, installDependency, lang, hook);
   } catch (error) {
     console.error(error instanceof AgyInstallError ? error.message :
       tr('没法核对安装文件或环境。请检查文件权限和发行包后再试。',

@@ -12,9 +12,10 @@ test('native Antigravity hooks tell the model to answer ordinary questions direc
   const plugin = join(fixture.base, '已安装 plugin');
   fs.cpSync(reversePlugin, plugin, { recursive: true });
   const config = JSON.parse(fs.readFileSync(join(plugin, 'hooks.json'), 'utf8'));
-  const groups = Object.values(config).filter(group => group.enabled !== false);
-  const handlers = groups.flatMap(group => group.PreInvocation ?? []);
-  assert.ok(handlers.length, 'mode changes must reach the model before its next invocation');
+  assert.deepEqual(Object.values(config).filter(group => group.enabled !== false), [],
+    'a raw native install must have zero active plugin hooks');
+  const handlers = config['agy-polish-mode'].PreInvocation;
+  assert.ok(handlers.length, 'the optional hook remains available when enabled');
   const currentTurn = {
     conversationId: 'ec33ebf9-0cba-4100-8142-c61503f6c587',
     invocationNum: 0,

@@ -28,8 +28,13 @@ export const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 export const MARKET = 'codex-polish-local',
   NAME = 'codex-polish',
   PLUGIN_ID = NAME + '@' + MARKET;
+// Codex keys plugin hooks by plugin ID, manifest path, event, group and handler index.
+const promptHookKey = PLUGIN_ID + ':hooks/hooks.json:user_prompt_submit:0:0';
 export const INDEX = '.agents/plugins/marketplace.json',
   PRODUCT = 'plugins/' + NAME;
+const emptyHooks = { hooks: {} };
+const hookPath = './hooks/hooks.json';
+const manifestPath = join(PRODUCT, '.codex-plugin', 'plugin.json');
 const CODEX_INSTALL = 'https://developers.openai.com/codex/cli/';
 const GEMINI_KEYS = 'https://aistudio.google.com/apikey';
 const OPENAI_KEYS = 'https://platform.openai.com/api-keys';
@@ -109,13 +114,13 @@ function productFiles(root) {
   walk('');
   return files;
 }
-function fingerprint(root) {
+function fingerprint(root, read = readPlain) {
   const files = [normalize(INDEX), ...productFiles(join(root, PRODUCT)).map((file) => join(PRODUCT, file))];
   const hash = createHash('sha256');
   for (const file of files) {
     const path = join(root,file);
     const mode = fs.lstatSync(path).mode & 0o7777;
-    hash.update(file + '\0' + mode + '\0').update(sha(readPlain(path)).digest());
+    hash.update(file + '\0' + mode + '\0').update(sha(read(path)).digest());
   }
   return { digest: hash.digest('hex').slice(0, 20), files };
 }
@@ -175,22 +180,23 @@ function verifiedPaths(entry) {
     return null;
   }
 }
-function makeSnapshot(root, store, minimumVersions, registered) {
-  const version = bundleVersion(root);
-  for (const existing of minimumVersions) {
-    if (compareVersions(version, existing) < 0)
-      throw fail(
-        `这个安装包是 ${version}，比已安装的 ${existing} 旧。请使用更新的安装包。`,
-        `This package has ${version}, which is older than the installed ${existing}. Use a newer package.`
-      );
-  }
-  const { digest, files } = fingerprint(root),
+function makeSnapshot(root, store, version, registered, withHook) {
+  const manifest = join(root, manifestPath);
+  const read = path => {
+    const bytes = readPlain(path);
+    if (!withHook || path !== manifest) return bytes;
+    const plugin = JSON.parse(bytes);
+    if (!isDeepStrictEqual(plugin.hooks, emptyHooks)) return bytes;
+    plugin.hooks = [hookPath];
+    return Buffer.from(JSON.stringify(plugin, null, 2) + '\n');
+  };
+  const { digest, files } = fingerprint(root, read),
     target = join(store, version + '-' + digest);
   const occupied = statMaybe(target);
   if (occupied) {
     if (!ownsSnapshot(target, store) || !occupied.isDirectory())
       throw fail('安装路径已被占用。', 'The snapshot path is already occupied.');
-    if (target === registered || verifiedPaths(target)) return [target, version];
+    if (target === registered || verifiedPaths(target)) return target;
   }
   const temp = fs.mkdtempSync(join(store, '.prepare-'));
   try {
@@ -199,7 +205,7 @@ function makeSnapshot(root, store, minimumVersions, registered) {
       const dest = join(stage, file),
         src = join(root, file);
       fs.mkdirSync(dirname(dest), { recursive: true });
-      fs.writeFileSync(dest, readPlain(src));
+      fs.writeFileSync(dest, read(src));
       fs.chmodSync(dest, fs.lstatSync(src).mode & 0o7777);
     }
     if (fingerprint(stage).digest !== digest)
@@ -216,7 +222,7 @@ function makeSnapshot(root, store, minimumVersions, registered) {
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });
   }
-  return [target, version];
+  return target;
 }
 function codexCommand(env = process.env) {
   const found = executable('codex', env);
@@ -439,6 +445,21 @@ export async function writeEnabled(value) {
   if (!['ok', 'okOverridden'].includes(result.status))
     throw fail('Codex 配置接口没有确认写入。', "Codex didn't confirm that it saved the setting.");
 }
+async function previousHookChoice(previous, version) {
+  if (previous) {
+    const hooks = readJSON(join(previous, manifestPath)).hooks;
+    if (isDeepStrictEqual(hooks, emptyHooks)) return false;
+    if (isDeepStrictEqual(hooks, [hookPath])) return true;
+  }
+  const automatic = triggerMode() === 'auto' || Boolean(legacyAutomaticMode(version));
+  if (!previous) return automatic;
+  // Before hook registration was optional, Manual installs also declared this handler.
+  // Keep it for anyone who explicitly enabled or trusted it for chat history.
+  const cwd = homedir();
+  const { config } = await nativeConfig('config/read', { includeLayers: false, cwd }, { cwd });
+  const state = config.hooks?.state?.[promptHookKey];
+  return state?.enabled ?? (automatic || Boolean(state?.trusted_hash || state?.trusted_content_hash));
+}
 async function hookGuidance(lang, mode, cwd = process.cwd()) {
   const settings = tr('Codex「设置 → Hooks」（CLI 输入 /hooks）', 'Codex Settings → Hooks (/hooks in the CLI)', lang);
   let hook;
@@ -449,10 +470,21 @@ async function hookGuidance(lang, mode, cwd = process.cwd()) {
     return tr(`未能读取 hook 状态。可在 ${settings} 中查看 UserPromptSubmit。`,
       `Couldn’t read the hook’s status. Check UserPromptSubmit in ${settings}.`, lang);
   }
+  const active = !hook && activeSnapshot(snapshotStore());
+  if (active && isDeepStrictEqual(readJSON(join(active, manifestPath)).hooks, emptyHooks)) {
+    if (mode === 'manual') return tr('手动润色已开启，UserPromptSubmit 未注册。需要改写时直接说「说人话」。',
+      'Manual polishing is on. UserPromptSubmit is not registered. Ask to polish a reply when you want an edit.', lang);
+    const command = codexCommandPrefix + ' update --hook on';
+    return tr(`UserPromptSubmit 未注册。运行 ${command}，然后在 ${settings} 中启用并信任它，再新开聊天。`,
+      `UserPromptSubmit is not registered. Run ${command}, then enable and trust it in ${settings} and start a new chat.`, lang);
+  }
   if (!hook) return tr('Codex 没有列出本插件的 UserPromptSubmit。请在插件设置中确认已安装并启用 Codex Polish。',
     'Codex hasn’t listed UserPromptSubmit for this plugin. Check that Codex Polish is installed and enabled in plugin settings.', lang);
-  if (!hook.enabled) return tr(`UserPromptSubmit 已停用。要自动润色或附带历史，可在 ${settings} 中启用它。`,
-    `UserPromptSubmit is disabled. To use automatic polishing or include history, enable it in ${settings}.`, lang);
+  if (!hook.enabled) {
+    const manual = mode === 'manual' ? tr('手动润色已开启。', 'Manual polishing is on. ', lang) : '';
+    return manual + tr(`UserPromptSubmit 已关闭。要自动润色或附带历史，在 ${settings} 中启用并信任它，再新开聊天。`,
+      `UserPromptSubmit is off. For automatic polishing or chat history, enable and trust it in ${settings}, then start a new chat.`, lang);
+  }
   if (hook.trustStatus === 'trusted') return tr('Codex 已信任 UserPromptSubmit。', 'Codex trusts UserPromptSubmit.', lang);
   if (mode === 'manual' && ['modified', 'untrusted'].includes(hook.trustStatus))
     return tr(`手动润色已开启。想在改写时附带聊天历史，可在 ${settings} 中信任 UserPromptSubmit，再新开聊天。`,
@@ -594,7 +626,7 @@ export function preserveNativeCache(store, previous, state, alternate) {
     );
   }
 }
-async function setup(root, store, run, setEnabled, action, savePreferences) {
+async function setup(root, store, run, setEnabled, action, savePreferences, hookChoice) {
   const market = await registeredMarket(run, store);
   const active = activeSnapshot(store);
   if (market && !active)
@@ -626,12 +658,19 @@ async function setup(root, store, run, setEnabled, action, savePreferences) {
     );
   }
   const enabled = before?.enabled ?? true;
-  const [target, version] = makeSnapshot(root, store, before ? [before.version] : [], previous);
-  // A new plugin can be loaded as soon as Codex registers it.
-  if (!before) await savePreferences?.();
-  // Older setup saved the chosen Normal or Turbo strategy with an implicit auto trigger.
+  const version = bundleVersion(root);
+  if (before && compareVersions(version, before.version) < 0)
+    throw fail(
+      `这个安装包是 ${version}，比已安装的 ${before.version} 旧。请使用更新的安装包。`,
+      `This package has ${version}, which is older than the installed ${before.version}. Use a newer package.`
+    );
+  // Resolve the legacy implicit trigger before choosing the hook. A concurrent explicit mode wins.
   if (!savePreferences && store === snapshotStore() && legacyAutomaticMode(before?.version))
     saveSetupMode(MODE_FILE, 'auto', { ifMissing: true });
+  const withHook = hookChoice ?? (store === snapshotStore() && await previousHookChoice(previous, before?.version));
+  const target = makeSnapshot(root, store, version, previous, withHook);
+  // A new plugin can be loaded as soon as Codex registers it.
+  if (!before) await savePreferences?.();
   if (before)
     writeAtomicJson(join(store, '.pending-update.json'), { previous: basename(previous), target: basename(target), version: before.version, enabled });
   preserveNativeCache(store, previous, before);
@@ -858,7 +897,7 @@ function removeEmptyDirectory(directory) {
   }
 }
 
-export async function manage(action, root, store, run = codex, setEnabled = writeEnabled, savePreferences) {
+export async function manage(action, root, store, run = codex, setEnabled = writeEnabled, savePreferences, hookChoice) {
   const profileStore = store === snapshotStore();
   const anchor = profileStore ? codexProfile() : dirname(store);
   fs.mkdirSync(anchor, { recursive: true, mode: 0o700 });
@@ -874,7 +913,7 @@ export async function manage(action, root, store, run = codex, setEnabled = writ
     }
     const remove = action === 'uninstall';
     const status = await withExistingLock(join(store, '.installer.sqlite'), async () => {
-      if (!remove) return setup(root, store, run, setEnabled, action, savePreferences);
+      if (!remove) return setup(root, store, run, setEnabled, action, savePreferences, hookChoice);
       const message = await uninstall(store, run);
       finishPending(store);
       return [message, false];
@@ -1425,13 +1464,13 @@ export function doctor(checks = checkAgyVersion(readChecks())) {
 }
 function usage(lang) {
   return tr(
-    '用法：codex-polish [setup|update|doctor|uninstall] [--install-agy] [--advanced]\nsetup（默认命令）安装 Codex 插件，可选择润色模式、Gemini 模型和思考等级。\n--install-agy 可在 setup 或 update 中安装 Google 的 Antigravity CLI。\ncodex-polish openai 管理可选的 OpenAI Decisions API 检查和密钥。\n旧命令仍支持 --host codex|agy|both。Antigravity 插件的独立命令为 agy-polish。\n-h, --help 显示帮助。',
-    'Usage: codex-polish [setup|update|doctor|uninstall] [--install-agy] [--advanced]\nsetup (default) installs the Codex plugin and lets you choose the polishing mode, Gemini model and thinking level.\n--install-agy can install Google’s Antigravity CLI during setup or update.\ncodex-polish openai manages the optional OpenAI Decisions API check and its key.\nLegacy commands still accept --host codex|agy|both. The standalone Antigravity command is agy-polish.\n-h, --help shows this help.',
+    '用法：codex-polish [setup|update|doctor|uninstall] [--install-agy] [--advanced] [--hook on|off]\nsetup（默认命令）安装 Codex 插件，可选择润色模式、Gemini 模型和思考等级。\n--install-agy 可在 setup 或 update 中安装 Google 的 Antigravity CLI。\n--hook on|off 可在 setup 或 update 中注册或移除本插件的 hook。\ncodex-polish openai 管理可选的 OpenAI Decisions API 检查和密钥。\n旧命令仍支持 --host codex|agy|both。Antigravity 插件的独立命令为 agy-polish。\n-h, --help 显示帮助。',
+    'Usage: codex-polish [setup|update|doctor|uninstall] [--install-agy] [--advanced] [--hook on|off]\nsetup (default) installs the Codex plugin and lets you choose the polishing mode, Gemini model and thinking level.\n--install-agy can install Google’s Antigravity CLI during setup or update.\n--hook on|off registers or removes this plugin’s hook during setup or update.\ncodex-polish openai manages the optional OpenAI Decisions API check and its key.\nLegacy commands still accept --host codex|agy|both. The standalone Antigravity command is agy-polish.\n-h, --help shows this help.',
     lang
   );
 }
 
-async function runCodexHost(action, { installDependency }, lang) {
+async function runCodexHost(action, { installDependency, hook }, lang) {
   const store = snapshotStore();
   if (action === 'doctor') {
     let checks = readChecks();
@@ -1445,6 +1484,7 @@ async function runCodexHost(action, { installDependency }, lang) {
   }
   const interactive = interactiveTerminal();
   let savePreferences;
+  let hookChoice = hook === undefined ? undefined : hook === 'on';
   if (action === 'setup' && interactive) {
     const checks = readChecks();
     const legacyMode = !checks.mode_configured && checks.rewrite_mode_configured && checks.codex_available
@@ -1453,6 +1493,7 @@ async function runCodexHost(action, { installDependency }, lang) {
     showCodexSharingNotice(checks, lang);
     const mode = await chooseSetupMode(lang, current);
     if (!mode) return null;
+    if (mode !== current) hookChoice ??= REWRITE_MODES.includes(mode);
     if (legacyMode && mode === DEFAULT_TRIGGER_MODE) {
       savePreferences = () => saveSetupMode(MODE_FILE, mode);
     } else if (needsSetupModeSave(checks, current, mode)) {
@@ -1460,7 +1501,7 @@ async function runCodexHost(action, { installDependency }, lang) {
         value => saveSetupMode(REWRITE_MODE_FILE, value), value => saveSetupMode(MODE_FILE, value));
     }
   }
-  const [message, enabled] = await manage(action, ROOT, store, undefined, undefined, savePreferences);
+  const [message, enabled] = await manage(action, ROOT, store, undefined, undefined, savePreferences, hookChoice);
   console.log(message);
   const onboard = action === 'setup' && (enabled || interactive);
   if ((onboard || installDependency) && !(await showSetupGuidance({
@@ -1515,8 +1556,8 @@ function npxCommand() {
   return entry ? [process.execPath, entry] : null;
 }
 
-function delegateLegacyAgy(action, { installDependency, advanced }, lang, codexStatus) {
-  const flags = [...(installDependency ? ['--install-agy'] : []), ...(advanced ? ['--advanced'] : [])];
+function delegateLegacyAgy(action, { installDependency, advanced, hook }, lang, codexStatus) {
+  const flags = [...(installDependency ? ['--install-agy'] : []), ...(advanced ? ['--advanced'] : []), ...(hook ? ['--hook', hook] : [])];
   const spec = `@kyun.si/agy-polish@${channel}`;
   let command = legacyAgyCommand();
   if (!command) {
@@ -1545,18 +1586,20 @@ export async function main(args = process.argv.slice(2)) {
     console.log(usage(lang));
     return 0;
   }
-  let action, host, installDependency, advanced;
+  let action, host, installDependency, advanced, hook;
   try {
     const { values, positionals } = parseArgs({
       args, allowPositionals: true,
-      options: { host: { type: 'string', multiple: true }, 'install-agy': { type: 'boolean' }, advanced: { type: 'boolean' } }
+      options: { host: { type: 'string', multiple: true }, 'install-agy': { type: 'boolean' }, advanced: { type: 'boolean' }, hook: { type: 'string' } }
     });
     action = positionals[0] ?? 'setup';
     host = values.host?.[0] ?? 'codex';
     installDependency = values['install-agy'] ?? false;
     advanced = values.advanced ?? false;
+    hook = values.hook;
     if (positionals.length > 1 || !['setup', 'update', 'doctor', 'openai', 'uninstall'].includes(action) ||
         (advanced && action !== 'setup') ||
+        (hook !== undefined && (!['on', 'off'].includes(hook) || !['setup', 'update'].includes(action))) ||
         (values.host && (values.host.length !== 1 || !['codex', 'agy', 'both'].includes(host) || action === 'openai'))) {
       throw new Error('invalid installer arguments');
     }
@@ -1571,7 +1614,7 @@ export async function main(args = process.argv.slice(2)) {
   }
   try {
     if (action === 'openai') return (await manageOpenAI(lang)) ? 0 : 1;
-    const options = { installDependency, advanced };
+    const options = { installDependency, advanced, hook };
     let status = 0;
     if (host !== 'agy') {
       try {

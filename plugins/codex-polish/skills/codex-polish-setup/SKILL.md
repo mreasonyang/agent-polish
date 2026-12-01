@@ -7,7 +7,7 @@ description: Set up Codex Polish, manage the profile’s optional OpenAI API key
 
 Run helpers with Node.js 22.16+ on the machine running Codex.
 
-Run `node "<preferences.mjs>" check` with the [settings script](../../hooks/preferences.mjs) to read the current Codex profile’s settings. Chat and terminal commands save to the same profile. Each change takes effect immediately in every chat and directory using it. Run `check` again after saving.
+Run `node "<preferences.mjs>" check` with the [settings script](../../hooks/preferences.mjs) to read the current Codex profile’s settings. Chat and terminal commands save to the same profile. Polishing preferences take effect immediately in chats using that profile. Codex loads changes to hook registration in a new chat. Run `check` again after saving.
 
 Use the [rewrite skill](../codex-polish/SKILL.md) when the user asks to polish or rewrite the current result or an earlier answer. “返回结果 polish”, “上一条绕得我没看懂，让 Gemini 换个说法”, and “Polish this reply” all request Turbo for one reply and skip the OpenAI Decisions API. Use the settings commands when the user asks to change the saved automatic rewrite mode.
 
@@ -27,11 +27,13 @@ Opening **Setup** or saying “配置回复润色” / “Set up Codex Polish”
 
 For either menu, save a setting only when the user chooses to change it.
 
+First-time Manual installs have no registered hook. When the user opts into automatic polishing or history from a trusted hook, check the installed [plugin manifest](../../.codex-plugin/plugin.json). If its hook map is empty, register the handler before directing the user to the Hooks screen. For an npm-managed install, run `npx --yes @kyun.si/codex-polish@<installed version> update --hook on`, using the version from that manifest. For a source checkout, use `node scripts/install.mjs update --hook on` from that checkout. If the handler is registered and the user turns it off or switches from automatic polishing to Manual or Off, use the same installer with `update --hook off`. A request to keep history in Manual uses `--hook on`. Let the user review and trust a registered hook in Codex.
+
 First-time terminal and Finder setup highlight Manual. Noninteractive setup uses Manual for a new profile. Use `update` to upgrade with the existing settings.
 
 - **A required step is missing.** Give the relevant next step from the [中文指南](references/credentials.md) or [English guide](references/credentials.en.md). For `agy_missing`, suggest `npx @kyun.si/codex-polish@beta setup --install-agy` from any folder on the machine running Codex. A source checkout also supports `node scripts/install.mjs setup --install-agy` from its root. Open `agy` to sign in if Antigravity requests authentication.
-- **Ready for automatic polishing.** Before asking for hook trust, briefly tell the user what goes to each service. Google receives the question and draft as written, any edit instructions or custom prompt, and up to two earlier exchanges by default. Secrets in that text are sent too. Gemini runs alone by default. With a key explicitly saved for this profile, the optional OpenAI Decisions API check in Normal mode sends the current question, draft and any custom prompt to OpenAI and incurs API usage on the key’s project. Direct the user to **Settings → Hooks** (`/hooks` in the CLI) to trust `UserPromptSubmit` and start a new chat.
-- **Manual or off.** In Manual, the user can ask “把这轮回复润色一下” / “Polish this reply”. Before hook trust, explicit requests omit earlier exchanges. When polishing is off, no text is sent to Gemini or OpenAI Decisions and the saved model, thinking level, custom prompt and OpenAI key stay intact. The user can reopen Setup or rerun `setup` to change the mode.
+- **Ready for automatic polishing.** Before asking for hook trust, briefly tell the user what goes to each service. Google receives the question and draft as written, any edit instructions or custom prompt, and up to two earlier exchanges by default. Secrets in that text are sent too. Gemini runs alone by default. With a key explicitly saved for this profile, the optional OpenAI Decisions API check in Normal mode sends the current question, draft and any custom prompt to OpenAI and incurs API usage on the key’s project. Direct the user to **Settings → Hooks** (`/hooks` in the CLI) to enable and trust `UserPromptSubmit` and start a new chat.
+- **Manual or off.** In Manual, the plugin hook is off by default. The user can ask “把这轮回复润色一下” / “Polish this reply”. Before hook trust, explicit requests omit earlier exchanges. When polishing is off, no text is sent to Gemini or OpenAI Decisions and the saved model, thinking level, custom prompt and OpenAI key stay intact. The user can reopen Setup or rerun `setup` to change the mode.
 
 ## Saved settings
 

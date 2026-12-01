@@ -1,5 +1,6 @@
 {
   "agy-polish-mode": {
+    "enabled": false,
     "PreInvocation": [
       { "type": "command", "command": "node ./scripts/mode-hook.mjs", "timeout": 3 }
     ]

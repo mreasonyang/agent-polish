@@ -13,11 +13,11 @@ Install on the machine where you chat. Both plugins use **Node.js 22.16+**, the 
 | Codex | `npx @kyun.si/codex-polish@beta setup` | Gemini |
 | Antigravity | `npx @kyun.si/agy-polish@beta setup` | Codex |
 
-From a source checkout, run `node scripts/install.mjs setup` for Codex or `node scripts/agy-cli.mjs setup` for Antigravity. Both installers start with **Manual · polish only when asked**. Press Enter to keep it, or select Normal, Turbo, or Off. A saved mode is preselected on your next setup. With polishing on, Codex users can choose a Gemini model and thinking level, and Antigravity users can choose a Codex model and reasoning effort. Run both installers if you use both hosts. Each plugin uses its existing settings, including settings saved by the combined `0.0.4-beta.1` installer.
+From a source checkout, run `node scripts/install.mjs setup` for Codex or `node scripts/agy-cli.mjs setup` for Antigravity. Both installers start with **Manual · polish only when asked**. With this default, both plugins’ per-turn hooks are off. Press Enter to keep it, or select Normal, Turbo, or Off. A saved mode is preselected on your next setup. With polishing on, Codex users can choose a Gemini model and thinking level, and Antigravity users can choose a Codex model and reasoning effort. Run both installers if you use both hosts. Each plugin uses its existing settings, including settings saved by the combined `0.0.4-beta.1` installer.
 
 ### Edit replies in Antigravity with Codex
 
-Normal sends the current question and draft to Codex and lets it keep a clear draft. Turbo asks Codex to rewrite every reply. Manual runs when you ask. AGY Polish uses `gpt-6.2-sol` with Extra High reasoning by default. In setup, you can also follow your local Codex settings or pick a model and reasoning effort from your provider. If you use a ChatGPT account and it needs a sign-in, run `codex login`. Antigravity needs a version of `agy` with native plugin support.
+Choosing Normal or Turbo in Antigravity setup enables the plugin’s mode hook. Normal sends the current question and draft to Codex and lets it keep a clear draft. Turbo asks Codex to rewrite every reply. Manual runs when you ask. AGY Polish uses `gpt-6.2-sol` with Extra High reasoning by default. In setup, you can also follow your local Codex settings or pick a model and reasoning effort from your provider. If you use a ChatGPT account and it needs a sign-in, run `codex login`. Antigravity needs a version of `agy` with native plugin support.
 
 Start a new Antigravity chat. If prompted, allow the `polish_reply` tool from `agy-polish`. Try **“/polish Rewrite the previous reply in two sentences.”** If the editor fails, the chat keeps the original draft. Say **“Set up reply polishing”** to select another model or reasoning effort, switch to Turbo, or turn editing off.
 
@@ -25,7 +25,7 @@ Start a new Antigravity chat. If prompted, allow the `polish_reply` tool from `a
 
 A fresh installation defaults to **Gemini 4 Hydrogen** with **Medium** thinking, through your Antigravity sign-in. Setup can install `agy` if it is missing. This direction requires a Codex CLI with plugin support and `agy` 1.2.1 or newer. In T3 Code, select the Codex backend.
 
-For automatic edits, trust `UserPromptSubmit` in Codex **Settings → Hooks** (`/hooks` in the CLI), then start a new chat. For a manual edit, ask **“Polish the last reply.”** To change the mode, model, thinking level or history in this Codex profile, say **“Set up Codex Polish.”**
+Choosing Normal or Turbo in Codex setup registers the hook. For automatic edits, enable and trust `UserPromptSubmit` in Codex **Settings → Hooks** (`/hooks` in the CLI), then start a new chat. For a manual edit, ask **“Polish the last reply.”** To change the mode, model, thinking level or history in this Codex profile, say **“Set up Codex Polish.”**
 
 ### Example in Codex
 
@@ -81,7 +81,7 @@ Run maintenance commands for the plugin you installed.
 
 Agy Polish keeps its settings after uninstall so you can reuse them later.
 
-In Windows PowerShell, use `npx.cmd` to run `doctor`, `update`, and `uninstall`. `doctor` checks local dependencies, your saved settings and hook trust. Ask **“Choose a rewrite model”** to check your Antigravity sign-in and see the available models. After an update, Codex may ask you to trust the hook again.
+In Windows PowerShell, use `npx.cmd` to run `doctor`, `update`, and `uninstall`. `doctor` checks local dependencies, your saved settings and hook trust. Ask **“Choose a rewrite model”** to check your Antigravity sign-in and see the available models. Both installers accept `update --hook on` or `update --hook off` to change just their own hook. Start a new chat after changing the hook. Codex can ask for trust again when a registered hook changes.
 
 Uninstalling Codex Polish deletes the plugin settings, custom prompt and OpenAI API key saved in this Codex profile. It also removes empty lock files and empty plugin directories left by older versions, while keeping any unrelated files you placed there and the shared `agy` installation. [Uninstall details](docs/technical.en.md#installation-updates-and-uninstall)
 

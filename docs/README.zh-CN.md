@@ -13,11 +13,11 @@ Agent Polish 提供两个插件。在 Codex 里聊天就装 **Codex Polish**，�
 | Codex | `npx @kyun.si/codex-polish@beta setup` | Gemini |
 | Antigravity | `npx @kyun.si/agy-polish@beta setup` | Codex |
 
-从源码试用时，在仓库根目录运行 `node scripts/install.mjs setup` 配置 Codex，或运行 `node scripts/agy-cli.mjs setup` 配置 Antigravity。首次安装时，两个向导都默认选中**仅手动 · 只在我要求时润色**。直接按回车即可保留，也可以选择 Normal、Turbo 或关闭。再次运行会预选已保存的模式。开启润色后，Codex 用户可以选 Gemini 模型和思考等级，Antigravity 用户可以选 Codex 模型和思考等级。两个聊天工具都用，就分别运行两次安装。两个插件独立保存设置，也会沿用旧版 `0.0.4-beta.1` 安装器保存的配置。
+从源码试用时，在仓库根目录运行 `node scripts/install.mjs setup` 配置 Codex，或运行 `node scripts/agy-cli.mjs setup` 配置 Antigravity。首次安装时，两个向导都默认选中**仅手动 · 只在我要求时润色**。保留这个默认选项时，两个插件的逐轮 hook 都是关闭的。直接按回车即可保留，也可以选择 Normal、Turbo 或关闭。再次运行会预选已保存的模式。开启润色后，Codex 用户可以选 Gemini 模型和思考等级，Antigravity 用户可以选 Codex 模型和思考等级。两个聊天工具都用，就分别运行两次安装。两个插件独立保存设置，也会沿用旧版 `0.0.4-beta.1` 安装器保存的配置。
 
 ### 在 Antigravity 里，让 Codex 润色
 
-Normal 会把本轮问题和草稿交给 Codex，由它判断是否需要改写。Turbo 每次都请 Codex 改写，仅手动模式则在你点名时润色。默认使用 `gpt-6.2-sol`，思考等级为极高（Extra High）。向导里也可以选择跟随本机 Codex 设置，或从当前提供商的列表里选择模型和思考等级。使用 ChatGPT 账号时，若需登录可运行 `codex login`。`agy` 需要支持原生插件。
+在 Antigravity 中选择 Normal 或 Turbo 会启用插件自己的模式 hook。Normal 会把本轮问题和草稿交给 Codex，由它判断是否需要改写。Turbo 每次都请 Codex 改写，仅手动模式则在你点名时润色。默认使用 `gpt-6.2-sol`，思考等级为极高（Extra High）。向导里也可以选择跟随本机 Codex 设置，或从当前提供商的列表里选择模型和思考等级。使用 ChatGPT 账号时，若需登录可运行 `codex login`。`agy` 需要支持原生插件。
 
 新开一个 Antigravity 聊天。首次出现工具授权提示时，允许 `agy-polish` 的 `polish_reply`。可以试试 **“/polish 把上一条回复缩成两句话”**。编辑失败时保留原稿。之后说 **“配置回复润色”**，就能换模型、调思考等级、改用 Turbo 或关闭润色。
 
@@ -25,7 +25,7 @@ Normal 会把本轮问题和草稿交给 Codex，由它判断是否需要改写�
 
 新安装默认使用 **Gemini 4 Hydrogen · 中等思考等级**，复用 Antigravity 的登录。缺少 `agy` 时安装器可协助安装。这个方向需要支持插件的 Codex CLI 和 `agy` 1.2.1 或更高版本。在 T3 Code 中使用时选择 Codex 后端。
 
-要自动润色，在 Codex **设置 → Hooks**（CLI 输入 `/hooks`）中信任 `UserPromptSubmit`，再新开聊天。手动模式可以直接说 **“润色上一条回复”**。以后说 **“配置回复润色”**，可以更改当前 Codex 配置的模式、Gemini 模型、思考等级和历史轮数。
+在 Codex 安装向导选择 Normal 或 Turbo 会注册 hook。要自动润色，在 Codex **设置 → Hooks**（CLI 输入 `/hooks`）中启用并信任 `UserPromptSubmit`，再新开聊天。手动模式可以直接说 **“润色上一条回复”**。以后说 **“配置回复润色”**，可以更改当前 Codex 配置的模式、Gemini 模型、思考等级和历史轮数。
 
 ### Codex 中的改写示例
 
@@ -81,7 +81,7 @@ Codex 交互终端在改稿末尾显示一行提示。回复 **“查看原稿�
 
 卸载 Agy Polish 会保留这一侧的模式和模型，重装时可以沿用。
 
-在 Windows PowerShell 中，使用 `npx.cmd` 调用 `doctor`、`update` 和 `uninstall`。`doctor` 检查本机依赖、已保存的设置和 hook 信任状态。要确认 Antigravity 登录是否可用，可以说 **“选择改写模型”**，查看账号当前能用的模型。插件更新后，Codex 可能提示你重新信任 hook。
+在 Windows PowerShell 中，使用 `npx.cmd` 调用 `doctor`、`update` 和 `uninstall`。`doctor` 检查本机依赖、已保存的设置和 hook 信任状态。要确认 Antigravity 登录是否可用，可以说 **“选择改写模型”**，查看账号当前能用的模型。两个安装器都支持 `update --hook on` 和 `update --hook off`，可以单独开关各自的 hook。更改后请新开聊天。更新已注册的 hook 时，Codex 可能提示你重新信任。
 
 卸载 Codex Polish 会删除当前 Codex 配置保存的插件设置、自定义提示词和 OpenAI API 密钥。旧版留下的空锁文件和空插件目录也会一并清除，你自己放进去的无关文件和共用的 `agy` 会保留。[卸载范围](technical.md#安装更新和卸载)
 

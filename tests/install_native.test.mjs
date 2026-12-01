@@ -33,14 +33,12 @@ function checkInstallMessage(output, version, status, lang) {
   assert.match(lines[0], status);
   assert.ok(lines[0].includes(version), lines[0]);
   assert.match(output, /UserPromptSubmit/);
-  assert.match(output, /\/hooks\b/);
+  assert.doesNotMatch(output, /\/hooks\b/);
   if (lang === 'zh') {
-    assert.match(output, /信任/);
-    assert.match(output, /新.*(?:聊天|对话|会话)/);
+    assert.match(output, /未注册/);
     assert.doesNotMatch(output, /\b(?:installed|updated|trust|new chat)\b/i);
   } else {
-    assert.match(output, /\btrust\b/i);
-    assert.match(output, /\bnew (?:chat|conversation|session)\b/i);
+    assert.match(output, /not registered/i);
     assert.doesNotMatch(output, /\p{Script=Han}/u);
   }
   assert.ok(lines.length <= 8, output);
@@ -142,11 +140,7 @@ nativeTest(
     assert.deepEqual(plugin.summary.interface.defaultPrompt, [exampleZh, exampleEn]);
     const { data } = await rpc('hooks/list', { cwds: [base] });
     const hooks = data.flatMap((entry) => entry.hooks).filter((h) => h.pluginId === PLUGIN_ID);
-    assert.deepEqual(
-      hooks.map((h) => h.eventName.toLowerCase()),
-      ['userpromptsubmit']
-    );
-    assert.equal(hooks[0].trustStatus, 'untrusted');
+    assert.deepEqual(hooks, [], 'Manual installs register no native prompt hook');
     await rpc('config/value/write', { keyPath: `plugins.${PLUGIN_ID}.enabled`, value: false, mergeStrategy: 'upsert' });
     const cache = join(profile, 'plugins/cache', MARKET, NAME, pack.version);
     const polishing = join(cache, 'skills/codex-polish');
@@ -288,7 +282,7 @@ nativeTest('updates preserve legacy saved automatic choices and explicit trigger
   }
   const manifest = join(legacyRoot, PRODUCT, '.codex-plugin/plugin.json');
   const metadata = JSON.parse(fs.readFileSync(manifest, 'utf8'));
-  fs.writeFileSync(manifest, JSON.stringify({ ...metadata, version: '0.0.4-beta.3' }));
+  fs.writeFileSync(manifest, JSON.stringify({ ...metadata, version: '0.0.4-beta.3', hooks: './hooks/hooks.json' }));
 
   const cases = [
     { name: 'legacy Normal', rewrite: 'normal', expected: 'auto' },
@@ -296,14 +290,16 @@ nativeTest('updates preserve legacy saved automatic choices and explicit trigger
     { name: 'legacy implicit default', expected: 'manual' },
     { name: 'explicit auto', mode: 'AUTO', expected: 'auto' },
     { name: 'explicit Manual', mode: 'MANUAL', rewrite: 'turbo', expected: 'manual' },
+    { name: 'Manual with approved history hook', mode: 'manual', nativeChoice: 'trust', expected: 'manual' },
+    { name: 'automatic with explicitly disabled hook', mode: 'auto', nativeChoice: 'disable', expected: 'auto' },
     { name: 'explicit Off', mode: 'OFF', rewrite: 'normal', expected: 'off' },
     { name: 'Manual saved during migration', concurrentMode: 'manual', rewrite: 'turbo', expected: 'manual' },
     { name: 'new profile with a saved strategy', legacy: false, rewrite: 'turbo', expected: 'manual' }
   ];
   const labels = { auto: 'automatic', manual: 'only when asked', off: 'off' };
-  for (const { name, legacy = true, mode, rewrite, concurrentMode, expected } of cases) {
-    await t.test(name, t => {
-      const { profile, invoke, snapshot, local } = isolated(t);
+  for (const { name, legacy = true, mode, rewrite, concurrentMode, nativeChoice, expected } of cases) {
+    await t.test(name, async t => {
+      const { base, env, profile, invoke, snapshot, local } = isolated(t);
       if (legacy) invoke(process.execPath, [join(legacyRoot, 'scripts/install.mjs'), 'setup']);
       else local('setup');
       const settings = join(profile, NAME, 'settings');
@@ -312,6 +308,16 @@ nativeTest('updates preserve legacy saved automatic choices and explicit trigger
       if (mode || rewrite) fs.mkdirSync(settings, { recursive: true });
       if (mode) fs.writeFileSync(modeFile, mode + '\n');
       if (rewrite) fs.writeFileSync(rewriteFile, rewrite + '\n');
+      const rpc = (method, params) => nativeConfig(method, params, { cwd: base, env, experimental: true });
+      const promptHook = async () => (await rpc('hooks/list', { cwds: [base] })).data[0].hooks.find(h => h.pluginId === PLUGIN_ID);
+      if (nativeChoice) {
+        const hook = await promptHook();
+        const trust = nativeChoice === 'trust';
+        await rpc('config/value/write', {
+          keyPath: 'hooks.state."' + hook.key + '".' + (trust ? 'trusted_hash' : 'enabled'),
+          value: trust ? hook.currentHash : false, mergeStrategy: 'upsert'
+        });
+      }
       const effectiveBefore = mode?.toLowerCase() ?? (legacy ? 'auto' : 'manual');
       assert.ok(local('doctor').includes('When to polish: ' + labels[effectiveBefore]));
       if (mode) assert.equal(fs.readFileSync(modeFile, 'utf8'), mode + '\n');
@@ -337,6 +343,7 @@ nativeTest('updates preserve legacy saved automatic choices and explicit trigger
       } else local('update');
       const preferences = join(snapshot(), PRODUCT, 'hooks/preferences.mjs');
       assert.equal(invoke(process.execPath, [preferences, 'mode']).trim(), expected);
+      assert.equal(Boolean(await promptHook()), nativeChoice ? nativeChoice === 'trust' : expected === 'auto');
       assert.ok(local('doctor').includes('When to polish: ' + labels[expected]));
       if (mode || concurrentMode || expected === 'auto')
         assert.equal(fs.readFileSync(modeFile, 'utf8'), (mode ?? concurrentMode ?? 'auto') + '\n');
@@ -360,7 +367,7 @@ nativeTest('setup and update respect saved Off and stop prompting for hook trust
   assert.doesNotMatch(status, /UserPromptSubmit/);
   assert.equal(rows()[0].enabled, true);
   invoke(process.execPath, [preferences, 'set-mode', 'manual']);
-  assert.match(local('doctor'), /To include chat history, trust UserPromptSubmit/);
+  assert.match(local('doctor'), /UserPromptSubmit is not registered/);
 });
 nativeTest('uninstall reports an unreadable ownership database and can be retried', (t) => {
   const { profile, invoke, local } = isolated(t);
@@ -381,18 +388,28 @@ nativeTest('native hook trust survives identical content and reports package, ed
   fs.copyFileSync(join(ROOT, INDEX), join(root, INDEX));
   fs.cpSync(join(ROOT, 'plugins'), join(root, 'plugins'), { recursive: true });
   fs.cpSync(join(ROOT, 'scripts'), join(root, 'scripts'), { recursive: true });
-  const install = (action) => invoke(process.execPath, [join(root, 'scripts/install.mjs'), action]);
+  const install = (...args) => invoke(process.execPath, [join(root, 'scripts/install.mjs'), ...args]);
   const rpc = (method, params) => nativeConfig(method, params, { env, cwd: base, experimental: true });
   const hook = async () => (await rpc('hooks/list', { cwds: [base] })).data[0].hooks.find((h) => h.pluginId === PLUGIN_ID);
   // Simulate approval only inside this disposable Codex profile.
   const approve = (h) => rpc('config/value/write', {
     keyPath: 'hooks.state."' + h.key + '".trusted_hash', value: h.currentHash, mergeStrategy: 'upsert'
   });
-  assert.match(install('setup'), /trust UserPromptSubmit/i);
-  invoke(process.execPath, [join(snapshot(), PRODUCT, 'hooks/preferences.mjs'), 'set-mode', 'auto']);
+  await rpc('config/value/write', {
+    keyPath: 'hooks.state."another-plugin".enabled', value: true, mergeStrategy: 'upsert'
+  });
+  assert.match(install('setup'), /UserPromptSubmit is not registered/i);
+  assert.equal(await hook(), undefined);
   const fixedMarket = marketplace();
+  const config = (await rpc('config/read', { includeLayers: false })).config;
+  assert.equal(config.hooks.state['another-plugin'].enabled, true);
+  install('update', '--hook', 'on');
   let initial = await hook();
+  assert.equal(initial.enabled, true);
   assert.equal(initial.trustStatus, 'untrusted');
+  install('setup');
+  assert.equal((await hook()).enabled, true, 'manual opt-in survives setup');
+  invoke(process.execPath, [join(snapshot(), PRODUCT, 'hooks/preferences.mjs'), 'set-mode', 'auto']);
   await approve(initial);
   fs.writeFileSync(join(root, 'README.md'), 'Updated package documentation outside the native plugin.');
   assert.match(install('update'), /Codex trusts UserPromptSubmit/);
@@ -426,6 +443,9 @@ nativeTest('native hook trust survives identical content and reports package, ed
     assert.equal((await hook()).trustStatus, 'trusted');
     initial = changed;
   }
+  install('update', '--hook', 'off');
+  install('update');
+  assert.equal(await hook(), undefined, 'explicit opt-out survives an update in automatic mode');
 });
 nativeTest('a separately registered local marketplace with the same name survives setup and uninstall', t => {
   const { base, cli, invoke, marketplace } = isolated(t);

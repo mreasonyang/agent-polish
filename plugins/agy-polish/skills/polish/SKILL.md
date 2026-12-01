@@ -3,7 +3,7 @@ name: polish
 description: Explicitly polish an Antigravity reply with Codex. Use /polish or when explicitly asked to polish this or a previous reply, with optional editing instructions or a selected passage. 润色这条或上一条回复，可指定改法或只选一段。单独发送「说人话」时，把上一条回复改成大白话。
 ---
 
-Use the current-turn Codex Polish mode from the plugin hook. Respect the plugin rule about sharing, cancellation, and exact-format responses.
+Respect the plugin rule about sharing, cancellation, and exact-format responses. For an explicit request, use the mode message from this user turn if present. The hook is off by default. When there is no current-turn message, run `node "<absolute path to this skill>/../../scripts/settings.mjs" show` locally and read its `mode` field. This check takes no conversation text and makes no model request. Use it only for an explicit edit. Never infer the mode from an earlier turn.
 
 In Off mode, or if the current mode is unavailable, never invoke Codex or the `polish_reply` MCP tool. For a polish-only request, copy just the supplied source text or the complete referenced reply verbatim. Preserve leading and trailing whitespace, line breaks, Markdown, and code. Do not apply any editing directions yourself or add an introduction, status message, or wrapping. For `/polish` with a new question or task, answer normally and send that answer directly. If no text or reply can be identified for a polish-only request, ask which one the user means.
 

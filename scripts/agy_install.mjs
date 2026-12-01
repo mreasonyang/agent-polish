@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
-import { constants, readFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { constants, cpSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { agyExecutable, available, pathDirectories, windows } from './installer_common.mjs';
@@ -8,6 +8,7 @@ import { tr } from './installer_locale.mjs';
 import { AGY_INSTALL } from './agy_bootstrap.mjs';
 import { fileLoginExists, withWorkspace } from '../plugins/agy-polish/scripts/codex-process.mjs';
 import { withCodexAppServer } from '../plugins/agy-polish/scripts/codex-provider.mjs';
+import { setModeHook } from '../plugins/agy-polish/scripts/mode-hook-config.mjs';
 
 const PLUGIN = 'agy-polish';
 const SOURCE = new URL('../plugins/agy-polish/', import.meta.url);
@@ -95,6 +96,20 @@ export function validateAgyBundle() {
 
 export function changeAgyPlugin(action, target = PLUGIN) {
   pluginCommand([action, target]);
+}
+
+export function installAgyPlugin(source, hookEnabled) {
+  if (!hookEnabled) return changeAgyPlugin('install', source);
+  // agy copies the source directory. Give it the opted-in declaration before the host can load it.
+  const stage = mkdtempSync(join(tmpdir(), 'agy-polish-install-'));
+  try {
+    const plugin = join(stage, PLUGIN);
+    cpSync(source, plugin, { recursive: true });
+    setModeHook(plugin, true);
+    changeAgyPlugin('install', plugin);
+  } finally {
+    rmSync(stage, { recursive: true, force: true });
+  }
 }
 
 export async function loadAgySettings(options) {

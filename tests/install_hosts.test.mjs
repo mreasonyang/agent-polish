@@ -51,6 +51,68 @@ function installedForward(fixture) {
   return join(fixture.profile, 'fake-cache', '.codex-plugin', 'plugin.json');
 }
 
+hostTest('AgY starts without active hooks, enables the installed hook on opt-in, and preserves native choices on update', t => {
+  const box = isolatedHosts(t, { agy: true });
+  const cli = (...args) => install(box, args, root, reverseInstaller);
+  const hooks = join(installedReverse(box), 'hooks.json');
+  const group = 'agy-polish-mode';
+  const read = () => JSON.parse(fs.readFileSync(hooks, 'utf8'));
+  const mode = value => {
+    const command = join(installedReverse(box), 'skills', 'polish-settings', 'scripts', 'settings.mjs');
+    const result = box.run(process.execPath, [command, 'set', '--mode', value]);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(JSON.parse(result.stdout).mode, value);
+  };
+  const globalHooks = join(box.home, '.gemini', 'config', 'hooks.json');
+  const unrelated = '{"my-hook":{"enabled":true}}\n';
+  write(globalHooks, unrelated);
+  cli('setup');
+  assert.equal(read()[group].enabled, false);
+  assert.match(cli('doctor'), /agy-polish-mode hook is off/);
+  mode('normal');
+  assert.equal(read()[group].enabled, true);
+  cli('update');
+  assert.equal(read()[group].enabled, true);
+  // A native toggle takes priority over a saved automatic mode on update and ordinary setup reruns.
+  const saved = read();
+  saved[group].enabled = false;
+  write(hooks, JSON.stringify(saved));
+  cli('update');
+  cli('setup');
+  assert.equal(read()[group].enabled, false);
+  // Until beta.7 inclusive the group had no saved enabled field.
+  delete saved[group].enabled;
+  write(hooks, JSON.stringify(saved));
+  cli('update');
+  assert.equal(read()[group].enabled, true);
+  mode('off');
+  assert.equal(read()[group].enabled, false);
+  mode('turbo');
+  assert.equal(read()[group].enabled, true);
+  mode('manual');
+  assert.equal(read()[group].enabled, false);
+  cli('update', '--hook', 'on');
+  cli('setup');
+  assert.equal(read()[group].enabled, true);
+  assert.match(cli('doctor'), /Manual · polish only when asked/);
+  cli('update', '--hook', 'off');
+  cli('update');
+  assert.equal(read()[group].enabled, false);
+  assert.equal(fs.readFileSync(globalHooks, 'utf8'), unrelated);
+  assert.equal(JSON.parse(fs.readFileSync(join(root, 'plugins/agy-polish/hooks.json')))[group].enabled, false);
+});
+
+test('both installers reject invalid hook flags before touching a host', t => {
+  const box = isolatedHosts(t, { agy: true });
+  for (const entry of [installer, reverseInstaller]) {
+    for (const args of [['setup', '--hook', 'yes'], ['update', '--hook'], ['uninstall', '--hook', 'off']]) {
+      const result = box.run(process.execPath, [join(root, entry), ...args]);
+      assert.equal(result.status, 2, result.stderr || result.stdout);
+    }
+  }
+  assert.deepEqual(box.records(), []);
+});
+
 test('an invalid or omitted --host value is rejected before invoking a host', t => {
   const fixture = isolatedHosts(t, { agy: true });
   for (const args of [['setup', '--host', 'unknown'], ['setup', '--host']]) {

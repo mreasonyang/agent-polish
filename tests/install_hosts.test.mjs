@@ -346,6 +346,7 @@ hostTest('updating an older Antigravity installation without a saved mode uses M
 });
 
 const python = '/usr/bin/python3';
+const terminalTimeoutMs = 30_000;
 
 function terminal(fixture, cmd, args) {
   const driver = `import os, pty, sys
@@ -382,9 +383,9 @@ sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:], master_read=read_mast
     waitFor: (pattern, since = 0) => until(() => {
       if (pattern.test(display().slice(since))) return true;
       assert.ok(!result, `Installer exited before displaying ${pattern}:\n${display()}`);
-    }, display),
+    }, () => `Timed out waiting for ${pattern}:\n${display()}`, terminalTimeoutMs),
     async finish() {
-      await until(() => result, display);
+      await until(() => result, display, terminalTimeoutMs);
       assert.ifError(result.error);
       assert.equal(result.code, 0, display());
     }

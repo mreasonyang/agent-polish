@@ -1,6 +1,8 @@
 import { createInterface } from 'node:readline';
+import { dirname } from 'node:path';
 import manifest from '../plugin.json' with { type: 'json' };
 import { polishInputSchema, polishReply, validInput } from './polish-reply.mjs';
+import { eagerPolishAvailable } from './mode-hook-config.mjs';
 
 const versions = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const tool = {
@@ -8,6 +10,7 @@ const tool = {
   description: 'Polish one complete Antigravity draft with the local Codex CLI when the current polishing settings permit it. The response text is the entire final reply, or the original draft unchanged if skipped or unsuccessful.',
   inputSchema: polishInputSchema
 };
+const available = () => eagerPolishAvailable(dirname(import.meta.dirname), process.argv.slice(2));
 
 const active = new Map();
 const lines = createInterface({ input: process.stdin, crlfDelay: Infinity });
@@ -25,7 +28,7 @@ async function call(id, input) {
   const controller = new AbortController();
   active.set(id, controller);
   try {
-    const text = await polishReply(input, { signal: controller.signal });
+    const text = await polishReply(input, { signal: controller.signal, available });
     if (!controller.signal.aborted) write({ id, result: { content: [{ type: 'text', text }] } });
   } finally {
     active.delete(id);
@@ -68,10 +71,10 @@ lines.on('line', (line) => {
       write({ id, result: {} });
       break;
     case 'tools/list':
-      write({ id, result: { tools: [tool] } });
+      write({ id, result: { tools: available() ? [tool] : [] } });
       break;
     case 'tools/call':
-      if (params?.name !== tool.name || !validInput(params.arguments)) {
+      if (!available() || params?.name !== tool.name || !validInput(params.arguments)) {
         fail(id, -32602, 'Invalid polish_reply arguments');
       } else {
         void call(id, params.arguments);

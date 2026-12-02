@@ -129,7 +129,7 @@ export function validInput(input) {
     (input.selection === undefined || (typeof input.selection === 'string' && !!input.selection.trim()));
 }
 
-export async function polishReply(input, { signal, timeout = 90_000 } = {}) {
+export async function polishReply(input, { signal, timeout = 90_000, available = () => true } = {}) {
   if (!validInput(input)) return typeof input?.draft === 'string' ? input.draft : '';
   const { draft, question, trigger, rewrite_request, selection } = input;
   try {
@@ -147,7 +147,7 @@ export async function polishReply(input, { signal, timeout = 90_000 } = {}) {
     const reply = await withWorkspace((workspace) => editWithCodex(workspace, { signal, timeout }, outputSchema, () => {
       // Provider and credential lookup can take time. Read the current preferences at dispatch.
       const { mode, model, effort } = readSettings();
-      if (signal?.aborted || mode === 'off' || (mode === 'manual' && initialMode !== 'manual')) return;
+      if (signal?.aborted || !available() || mode === 'off' || (mode === 'manual' && initialMode !== 'manual')) return;
       return { model, effort, prompt: promptFor(input, mode, selected) };
     }));
     if (reply === undefined || signal?.aborted) return draft;

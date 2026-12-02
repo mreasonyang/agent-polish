@@ -51,7 +51,7 @@ function installedForward(fixture) {
   return join(fixture.profile, 'fake-cache', '.codex-plugin', 'plugin.json');
 }
 
-hostTest('AgY starts without active hooks, enables the installed hook on opt-in, and preserves native choices on update', t => {
+hostTest('AgY configures automatic tool loading on opt-in and preserves native choices on update', t => {
   const box = isolatedHosts(t, { agy: true });
   const cli = (...args) => install(box, args, root, reverseInstaller);
   const hooks = join(installedReverse(box), 'hooks.json');
@@ -64,15 +64,50 @@ hostTest('AgY starts without active hooks, enables the installed hook on opt-in,
     assert.equal(JSON.parse(result.stdout).mode, value);
   };
   const globalHooks = join(box.home, '.gemini', 'config', 'hooks.json');
+  const globalMcp = join(box.home, '.gemini', 'config', 'mcp_config.json');
+  const server = 'agy-polish_agy-polish';
+  const foreignServer = { command: 'another-command' };
+  const mcpServers = () => JSON.parse(fs.readFileSync(globalMcp, 'utf8')).mcpServers;
+  const native = action => {
+    const result = box.run(join(box.env.PATH, 'agy'), ['plugin', action, 'agy-polish']);
+    assert.equal(result.status, 0, result.stderr);
+  };
+  const managedRequest = (args, method, params) => {
+    const result = box.run(process.execPath, args, {
+      input: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) + '\n',
+      stdio: ['pipe', 'pipe', 'pipe']
+    });
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout);
+  };
+  const managedTools = args => managedRequest(args, 'tools/list').result.tools.map(tool => tool.name);
   const unrelated = '{"my-hook":{"enabled":true}}\n';
   write(globalHooks, unrelated);
+  const initialMcp = JSON.stringify({ mcpServers: { other: foreignServer } }) + '\n';
+  write(globalMcp, initialMcp);
   cli('setup');
   assert.equal(read()[group].enabled, false);
+  assert.equal(fs.readFileSync(globalMcp, 'utf8'), initialMcp);
   assert.match(cli('doctor'), /agy-polish-mode hook is off/);
   mode('normal');
   assert.equal(read()[group].enabled, true);
+  const managed = mcpServers()[server];
+  assert.equal(managed.command, 'node');
+  assert.equal(managed.args[0], join(installedReverse(box), 'scripts', 'mcp-server.mjs'));
+  assert.deepEqual(managed.tools, { polish_reply: { eager: true } });
+  assert.deepEqual(managedTools(managed.args), ['polish_reply']);
+  native('disable');
+  assert.deepEqual(managedTools(managed.args), []);
+  const disabled = managedRequest(managed.args, 'tools/call', {
+    name: 'polish_reply', arguments: { question: 'What is DNS?', draft: 'Draft.', trigger: 'auto' }
+  });
+  assert.equal(disabled.error?.code, -32602);
+  native('enable');
+  assert.deepEqual(managedTools(managed.args), ['polish_reply']);
+  const enabledMcp = fs.readFileSync(globalMcp, 'utf8');
   cli('update');
   assert.equal(read()[group].enabled, true);
+  assert.equal(fs.readFileSync(globalMcp, 'utf8'), enabledMcp);
   // A native toggle takes priority over a saved automatic mode on update and ordinary setup reruns.
   const saved = read();
   saved[group].enabled = false;
@@ -80,17 +115,20 @@ hostTest('AgY starts without active hooks, enables the installed hook on opt-in,
   cli('update');
   cli('setup');
   assert.equal(read()[group].enabled, false);
+  assert.deepEqual(mcpServers(), { other: foreignServer });
   // Until beta.7 inclusive the group had no saved enabled field.
   delete saved[group].enabled;
   write(hooks, JSON.stringify(saved));
   cli('update');
   assert.equal(read()[group].enabled, true);
+  assert.deepEqual(mcpServers()[server], managed);
   mode('off');
   assert.equal(read()[group].enabled, false);
   mode('turbo');
   assert.equal(read()[group].enabled, true);
   mode('manual');
   assert.equal(read()[group].enabled, false);
+  assert.deepEqual(mcpServers(), { other: foreignServer });
   cli('update', '--hook', 'on');
   cli('setup');
   assert.equal(read()[group].enabled, true);
@@ -98,6 +136,19 @@ hostTest('AgY starts without active hooks, enables the installed hook on opt-in,
   cli('update', '--hook', 'off');
   cli('update');
   assert.equal(read()[group].enabled, false);
+  assert.deepEqual(mcpServers(), { other: foreignServer });
+  mode('turbo');
+  cli('uninstall');
+  assert.deepEqual(mcpServers(), { other: foreignServer });
+  const collision = JSON.stringify({ mcpServers: { [server]: foreignServer } }) + '\n';
+  write(globalMcp, collision);
+  cli('setup');
+  cli('uninstall');
+  assert.equal(fs.readFileSync(globalMcp, 'utf8'), collision);
+  write(globalMcp, '');
+  cli('setup');
+  assert.deepEqual(mcpServers()[server], managed);
+  cli('uninstall');
   assert.equal(fs.readFileSync(globalHooks, 'utf8'), unrelated);
   assert.equal(JSON.parse(fs.readFileSync(join(root, 'plugins/agy-polish/hooks.json')))[group].enabled, false);
 });

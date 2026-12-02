@@ -12,7 +12,7 @@ import {
   AgyInstallError, agyProfile, requireAgyCli, installedAgy, validateAgyBundle,
   changeAgyPlugin, installAgyPlugin, loadAgySettings, checkCodexProvider
 } from './agy_install.mjs';
-import { automaticMode, savedModeHook } from '../plugins/agy-polish/scripts/mode-hook-config.mjs';
+import { automaticMode, savedModeHook, setEagerPolishTool } from '../plugins/agy-polish/scripts/mode-hook-config.mjs';
 
 const fail = (zh, en) => new AgyInstallError(tr(zh, en));
 
@@ -196,6 +196,7 @@ async function runAgyHost(action, plan, installDependency, lang, hook) {
     if (action === 'uninstall') {
       if (before) changeAgyPlugin('uninstall');
       if (installedAgy()) throw fail('agy 仍显示插件已安装，请再试一次卸载。', 'agy still lists the plugin as installed. Run uninstall again.');
+      setEagerPolishTool(before?.path ?? join(profile, 'plugins', 'agy-polish'), false);
       console.log(t('agy-polish 已卸载，模式和模型设置已保留。', 'agy-polish is uninstalled. Your mode and model settings were kept.'));
       return null;
     }
@@ -210,8 +211,10 @@ async function runAgyHost(action, plan, installDependency, lang, hook) {
         'This package is older than the installed agy-polish. Use a newer package.');
     }
     const previousHook = hook === undefined && before && !plan?.patch.mode ? savedModeHook(before.path) : undefined;
+    const auto = hook !== 'off' && (hook === 'on' || previousHook !== false) &&
+      automaticMode(plan?.mode ?? (await loadAgySettings()).current.mode);
     const hookEnabled = hook === undefined
-      ? previousHook ?? automaticMode(plan?.mode ?? (await loadAgySettings()).current.mode)
+      ? previousHook ?? auto
       : hook === 'on';
     // Persist a fresh install's selected mode before agy can load the plugin.
     if (!before) await save();
@@ -226,6 +229,8 @@ async function runAgyHost(action, plan, installDependency, lang, hook) {
         'agy did not confirm the plugin version and enabled state. Check the installation in Antigravity.');
     }
     if (before) await save();
+    try { setEagerPolishTool(entry.path, hookEnabled && auto); }
+    catch { throw fail('无法写入 Antigravity 的 MCP 设置，请检查 mcp_config.json。', 'Could not update Antigravity MCP settings. Check mcp_config.json.'); }
     console.log(action === 'update'
       ? t('agy-polish 已更新到 ', 'Updated agy-polish to ') + version
       : t('agy-polish 已安装，版本 ', 'agy-polish is installed, version ') + version);

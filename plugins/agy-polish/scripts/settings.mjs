@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url';
 import { withWorkspace } from './codex-process.mjs';
 import { withCodexAppServer } from './codex-provider.mjs';
 import { withLock } from './directory-lock.mjs';
-import { automaticMode, setModeHook } from './mode-hook-config.mjs';
+import { automaticMode, setEagerPolishTool, setModeHook } from './mode-hook-config.mjs';
 
 const MODES = ['normal', 'turbo', 'manual', 'off'];
 export const DEFAULT_MODEL = 'gpt-6.2-sol';
@@ -72,7 +72,7 @@ function replaceSettings(source, destination) {
   }
 }
 
-export async function writeSettings(patch, hookRoot) {
+export async function writeSettings(patch, hookRoot, profileInstall = false) {
   if (patch === null || typeof patch !== 'object' || Array.isArray(patch)) {
     throw new Error('Invalid polishing settings patch');
   }
@@ -89,16 +89,20 @@ export async function writeSettings(patch, hookRoot) {
   mkdirSync(writer, { recursive: true, mode: 0o700 });
   return withLock(writer, () => {
     // Store the choice itself so changing only the model can use that model's default effort.
-    const document = { ...EMPTY_SETTINGS, ...readDocument(file), ...patch };
+    const current = readDocument(file);
+    const document = { ...EMPTY_SETTINGS, ...current, ...patch };
     const settings = preferences(document);
     const stage = join(writer, randomUUID() + '.tmp');
     try {
       writeFileSync(stage, JSON.stringify(document, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
-      const previous = hookRoot && setModeHook(hookRoot, automaticMode(settings.mode));
+      const auto = automaticMode(settings.mode);
+      const previous = hookRoot && setModeHook(hookRoot, auto);
       try {
+        if (profileInstall) setEagerPolishTool(hookRoot, auto);
         replaceSettings(stage, file);
       } catch (error) {
         if (hookRoot) setModeHook(hookRoot, previous);
+        if (profileInstall) setEagerPolishTool(hookRoot, previous === true && automaticMode(current.mode));
         throw error;
       }
       return settings;
@@ -112,10 +116,10 @@ function setFromChat(patch) {
   const root = dirname(import.meta.dirname);
   const profile = dirname(dirname(root));
   // Only change the active plugin's installed copy. Source checkouts and npm packages are immutable.
-  const installed = basename(dirname(root)) === 'plugins' && (basename(profile) === '.agents' ||
-    (basename(profile) === 'config' && basename(dirname(profile)) === '.gemini'));
+  const profileInstall = basename(profile) === 'config' && basename(dirname(profile)) === '.gemini';
+  const installed = basename(dirname(root)) === 'plugins' && (basename(profile) === '.agents' || profileInstall);
   if (!patch.mode || !installed) return writeSettings(patch);
-  return withLock(profile, () => writeSettings(patch, root));
+  return withLock(profile, () => writeSettings(patch, root, profileInstall));
 }
 
 export async function listModels({ signal, timeout = 20_000 } = {}) {

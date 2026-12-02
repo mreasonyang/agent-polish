@@ -4,6 +4,28 @@ import fs from 'node:fs';
 import { join } from 'node:path';
 import { windows } from './hook_fixture.mjs';
 import { isolatedHosts, reversePlugin, withSettings } from './host_fixture.mjs';
+import { showsTerminalDraft } from '../plugins/agy-polish/scripts/terminal-draft.mjs';
+
+test('original draft previews require an AgY CLI conversation and an attached terminal', t => {
+  const fixture = isolatedHosts(t);
+  const brain = (app, id) => join(fixture.home, '.gemini', app, 'brain', id);
+  const cli = brain('antigravity-cli', 'test-session');
+  const desktop = brain('antigravity', 'test-session');
+  assert.equal(showsTerminalDraft(cli, () => true), true);
+  assert.equal(showsTerminalDraft(cli, () => false), false);
+  assert.equal(showsTerminalDraft(desktop, () => true), false);
+  assert.equal(showsTerminalDraft(undefined, () => true), false);
+
+  withSettings(fixture, 'await settings.writeSettings({ mode: "turbo" });');
+  const result = fixture.run(process.execPath, [join(reversePlugin, 'scripts', 'mode-hook.mjs')], {
+    input: JSON.stringify({ artifactDirectoryPath: desktop, lastUserInput: '请解释 DNS。' }),
+    stdio: ['pipe', 'pipe', 'pipe']
+  });
+  assert.equal(result.status, 0, result.stderr);
+  const message = JSON.parse(result.stdout).injectSteps[0].systemMessage.systemMessage;
+  assert.match(message, /trigger auto/);
+  assert.doesNotMatch(message, /Original draft/);
+});
 
 test('native Antigravity hooks tell the model to answer ordinary questions directly in manual and off', {
   skip: windows && 'requires the shell used by the native plugin commands'

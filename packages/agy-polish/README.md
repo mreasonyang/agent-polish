@@ -16,6 +16,8 @@ Setup starts with **Manual · polish only when asked**. In Manual the mode hook 
 
 Start a new `agy` chat and try `/polish Rewrite the previous reply in two sentences.` If Antigravity asks for permission, allow the `polish_reply` tool.
 
+In a terminal, Normal and Turbo show the original draft before automatic polishing, then display the rewrite if it changes. If you decline the tool request, the original draft is already visible.
+
 For a full reply rewrite, your Codex provider receives the current draft, its question and your editing directions. For a selected passage, it receives just that passage and the relevant directions.
 
 ## Maintenance

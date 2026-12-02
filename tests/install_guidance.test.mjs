@@ -104,21 +104,21 @@ test('setup reports actionable blockers and offers the relevant official key pag
     }
   }
 });
-test('the first setup screen offers Normal, Turbo, manual and off and restores the terminal after selection', async (t) => {
+test('the first setup screen offers Manual, Auto, Turbo and Off and restores the terminal after selection', async (t) => {
   const down = '\x1b[B', up = '\x1b[A', enter = '\r';
   for (const [name, keys, expected, lang, initiallyRaw, current] of [
     ['Enter accepts the Manual default', [enter], 'manual', 'en', false],
-    ['Up selects Turbo', [up, enter], 'turbo', 'zh', false],
-    ['Up twice selects Normal', [up, up, enter], 'normal', 'en', false],
-    ['Down selects off', [down, enter], 'off', 'zh', false],
-    ['Down returns to Manual', [up, down, enter], 'manual', 'en', true],
-    ['Enter keeps the saved Normal mode', [enter], 'normal', 'en', false, 'normal'],
+    ['Down selects Auto', [down, enter], 'normal', 'en', false],
+    ['Down twice selects Turbo', [down, down, enter], 'turbo', 'zh', false],
+    ['Down three times selects off', [down, down, down, enter], 'off', 'zh', false],
+    ['Up returns to Manual', [down, up, enter], 'manual', 'en', true],
+    ['Enter keeps the saved Auto selection', [enter], 'normal', 'en', false, 'normal'],
     ['Enter keeps the saved Turbo mode', [enter], 'turbo', 'zh', false, 'turbo'],
     ['Enter keeps the saved manual mode', [enter], 'manual', 'zh', false, 'manual'],
     ['Enter keeps the saved off mode', [enter], 'off', 'en', false, 'off'],
-    ['Up switches saved Turbo back to Normal', [up, enter], 'normal', 'en', false, 'turbo'],
+    ['Up switches saved Turbo back to Auto', [up, enter], 'normal', 'en', false, 'turbo'],
     ['2 leaves Manual highlighted', ['2', enter], 'manual', 'en', false],
-    ['1 does not confirm a choice', ['1', up, enter], 'turbo', 'en', false],
+    ['1 does not confirm a choice', ['1', down, down, enter], 'turbo', 'en', false],
     ['Escape cancels a pending selection', [down, '\x1b'], null, 'zh', false],
     ['Ctrl+C cancels', ['\x03'], null, 'en', false],
     ['Ctrl+D cancels', ['\x04'], null, 'en', false],
@@ -138,11 +138,11 @@ test('the first setup screen offers Normal, Turbo, manual and off and restores t
       const selection = chooseSetupMode(lang, current, input, output);
       await setImmediate();
       assert.equal(input.isRaw, true);
-      assert.match(display, /Normal/);
-      assert.match(display, /Turbo/);
-      assert.match(display, lang === 'en' ? /Manual · polish only when asked/ : /仅手动 · 只在我要求时润色/);
-      assert.match(display, lang === 'en' ? /off|disable/i : /关闭|停用/);
+      assert.match(display, lang === 'en'
+        ? /Manual · polish only when asked[\s\S]*Auto · rewrite when useful[\s\S]*Turbo[\s\S]*Turn off polishing/
+        : /仅手动 · 只在我要求时润色[\s\S]*自动润色 · 有必要才改写[\s\S]*Turbo[\s\S]*关闭润色/);
       if (!current) assert.match(display, /❯ ● (?:Manual · polish only when asked \(default\)|仅手动 · 只在我要求时润色（默认）)/);
+      if (current === 'normal') assert.match(display, /❯ ● Auto · rewrite when useful \(current\)/);
       if (current === 'turbo') assert.match(display, /❯ ● Turbo(?:（当前）| \(current\))/);
       assert.match(display, lang === 'en' ? /Enter/i : /回车|Enter/);
       assert.match(display, /↑/);

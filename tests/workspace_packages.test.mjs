@@ -154,7 +154,7 @@ if (process.env.POLISH_TEST_MENU_ANSWERS) {
       assert.match(box.cli(prefix, name, ['--help']), new RegExp(`Usage: ${name}\\b`));
       const firstMenu = box.cli(prefix, name, ['setup'], keys('\x03'));
       assert.match(firstMenu, new RegExp(`^How should ${host} replies be polished\\?$`, 'm'));
-      assert.match(firstMenu, /○ Normal[\s\S]*○ Turbo[\s\S]*❯ ● Manual · polish only when asked[\s\S]*○ (?:Off · turn off polishing|Turn off polishing)/);
+      assert.match(firstMenu, /❯ ● Manual · polish only when asked[\s\S]*○ Auto · rewrite when useful[\s\S]*○ Turbo[\s\S]*○ (?:Off · turn off polishing|Turn off polishing)/);
       assert.equal(box.cli(prefix, name, ['setup', '--advanced'], keys('\x03')), firstMenu);
       assert.equal(box.cli(prefix, name, [], keys('\x03')), firstMenu);
       assert.doesNotMatch(firstMenu, /Where do you|Configure both|Both hosts/i);

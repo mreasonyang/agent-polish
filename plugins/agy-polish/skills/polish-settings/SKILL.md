@@ -13,8 +13,12 @@ node "<skill directory>/scripts/settings.mjs" set --model default --effort defau
 node "<skill directory>/scripts/settings.mjs" set --model codex-default --effort codex-default
 ```
 
-- `show` reports the current choice; offer the available modes in the user's language when they just ask to configure polishing. Normal (普通) edits when useful. Turbo (积极润色) edits more actively. Manual (仅手动) is the default and runs only on explicit requests. Off (关闭) disables polishing. The supported mode values are `normal`, `turbo`, `manual`, and `off`.
-- Setting Normal or Turbo enables the installed plugin’s mode hook. Setting Manual or Off disables it. Start a new chat to load a changed hook declaration. In Manual, explicit requests such as “说人话” also work with the hook off.
+- `show` reports the current choice. Offer these modes in order and in the user's language when they ask to configure polishing:
+  1. **Manual · polish only when asked** (仅手动 · 只在我要求时润色), `manual`, the default.
+  2. **Auto · rewrite when useful** (自动润色 · 有必要才改写), `normal`. Accept the previous name “Normal” (普通模式) too.
+  3. **Turbo · ask Codex to rewrite every time** (Turbo · 每次都请 Codex 改写), `turbo`.
+  4. **Off · turn off polishing** (关闭润色), `off`.
+- Setting Auto or Turbo enables the installed plugin’s mode hook. Setting Manual or Off disables it. Start a new chat to load a changed hook declaration. In Manual, explicit requests such as “说人话” also work with the hook off.
 - The AGY Polish default is `gpt-6.2-sol` with Extra High (`xhigh`) reasoning. Use `set --model default --effort default` to restore both. When the user wants to follow their local Codex configuration, use `codex-default` for the requested field or fields. A null in the output of `show` means Codex determines that setting.
 - Make an unambiguous requested change directly. When changing to a specific Codex model or thinking level, consult `list-models` and use the exact model ID and a supported effort. Use the row marked `isDefault` when following the local Codex model. If a newly chosen model does not support the current effort, offer its supported levels and the option to follow Codex. Supply only the requested options to `set` and quote their values for the shell. Resetting effort with `default` selects `xhigh` for `gpt-6.2-sol` and lets Codex determine the effort for other models.
 - If the catalog is unavailable, mode changes and resets remain available. Report the command result in the user's language. Do not ask for keys or credentials in chat.

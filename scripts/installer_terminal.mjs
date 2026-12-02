@@ -73,21 +73,6 @@ export async function chooseOption(title, options, lang, input = process.stdin, 
   return null;
 }
 
-export function chooseOnboardingMode(title, current, lang, input, output) {
-  const label = (zh, en) => tr(zh, en, lang);
-  const choices = [
-    { id: 'normal', name: label('自动润色（Normal）', 'Automatic polishing (Normal)') },
-    { id: 'manual', name: label('仅在点名时润色', 'Polish only when asked') }
-  ];
-  const retained = {
-    turbo: label('保留当前设置（Turbo）', 'Keep current setting (Turbo)'),
-    off: label('保留当前设置（已关闭）', 'Keep current setting (Off)'),
-    invalid: label('保留当前设置', 'Keep current setting')
-  };
-  if (Object.hasOwn(retained, current)) choices.unshift({ id: current, name: retained[current] });
-  return chooseOption(title, choices, lang, input, output, current);
-}
-
 // Keep Esc, Ctrl-C and EOF responsive while the Codex agent reads account metadata.
 export async function waitForCatalog(operation, message, input, output, signal) {
   const controller = new AbortController();

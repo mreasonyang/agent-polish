@@ -13,11 +13,11 @@ Install on the machine where you chat. Both plugins use **Node.js 22.16+**, the 
 | Codex | `npx @kyun.si/codex-polish@beta setup` | Gemini |
 | Antigravity | `npx @kyun.si/agy-polish@beta setup` | Codex |
 
-From a source checkout, run `node scripts/install.mjs setup` for Codex or `node scripts/agy-cli.mjs setup` for Antigravity. Both installers start with **Manual · polish only when asked**. With this default, both plugins’ per-turn hooks are off. Press Enter to keep it, or select Normal, Turbo, or Off. A saved mode is preselected on your next setup. With polishing on, Codex users can choose a Gemini model and thinking level, and Antigravity users can choose a Codex model and reasoning effort. Run both installers if you use both hosts. Each plugin uses its existing settings, including settings saved by the combined `0.0.4-beta.1` installer.
+From a source checkout, run `node scripts/install.mjs setup` for Codex or `node scripts/agy-cli.mjs setup` for Antigravity. Both installers put **Manual · polish only when asked** first and select it for new profiles. With this default, both plugins’ per-turn hooks are off. Press Enter to keep it, or select **Auto · rewrite when useful**, Turbo, or Off. A saved mode is preselected on your next setup. With polishing on, Codex users can choose a Gemini model and thinking level, and Antigravity users can choose a Codex model and reasoning effort. Run both installers if you use both hosts. Each plugin uses its existing settings, including settings saved by the combined `0.0.4-beta.1` installer.
 
 ### Edit replies in Antigravity with Codex
 
-Choosing Normal or Turbo in Antigravity setup enables the plugin’s mode hook. Normal sends the current question and draft to Codex and lets it keep a clear draft. Turbo asks Codex to rewrite every reply. Manual runs when you ask. AGY Polish uses `gpt-6.2-sol` with Extra High reasoning by default. In setup, you can also follow your local Codex settings or pick a model and reasoning effort from your provider. If you use a ChatGPT account and it needs a sign-in, run `codex login`. Antigravity needs a version of `agy` with native plugin support.
+Choosing Auto or Turbo in Antigravity setup enables the plugin’s mode hook. Auto sends the current question and draft to Codex and lets it keep a clear draft. Turbo asks Codex to rewrite every reply. Manual runs when you ask. AGY Polish uses `gpt-6.2-sol` with Extra High reasoning by default. In setup, you can also follow your local Codex settings or pick a model and reasoning effort from your provider. If you use a ChatGPT account and it needs a sign-in, run `codex login`. Antigravity needs a version of `agy` with native plugin support.
 
 Start a new Antigravity chat. If prompted, allow the `polish_reply` tool from `agy-polish`. Try **“/polish Rewrite the previous reply in two sentences.”** If the editor fails, the chat keeps the original draft. Say **“Set up reply polishing”** to select another model or reasoning effort, switch to Turbo, or turn editing off.
 
@@ -25,7 +25,7 @@ Start a new Antigravity chat. If prompted, allow the `polish_reply` tool from `a
 
 A fresh installation defaults to **Gemini 4 Hydrogen** with **Medium** thinking, through your Antigravity sign-in. Setup can install `agy` if it is missing. This direction requires a Codex CLI with plugin support and `agy` 1.2.1 or newer. In T3 Code, select the Codex backend.
 
-Choosing Normal or Turbo in Codex setup registers the hook. For automatic edits, enable and trust `UserPromptSubmit` in Codex **Settings → Hooks** (`/hooks` in the CLI), then start a new chat. For a manual edit, ask **“Polish the last reply.”** To change the mode, model, thinking level or history in this Codex profile, say **“Set up Codex Polish.”**
+Choosing Auto or Turbo in Codex setup registers the hook. For automatic edits, enable and trust `UserPromptSubmit` in Codex **Settings → Hooks** (`/hooks` in the CLI), then start a new chat. For a manual edit, ask **“Polish the last reply.”** To change the mode, model, thinking level or history in this Codex profile, say **“Set up Codex Polish.”**
 
 ### Example in Codex
 
@@ -44,17 +44,17 @@ During automatic polishing, you see only the draft if OpenAI Decisions keeps it 
 
 ### Optional OpenAI Decisions API for Gemini rewrites
 
-Normal mode uses Gemini directly by default. To ask OpenAI whether a draft needs a rewrite, run `npx @kyun.si/codex-polish@beta openai` and enter the key at the hidden terminal prompt. The check sends the current question, draft and any custom polishing prompt to OpenAI and incurs API usage on the project that owns the key. The same command replaces or removes the key. [Credentials guide](plugins/codex-polish/skills/codex-polish-setup/references/credentials.en.md#optional-openai-decisions-api)
+Auto mode uses Gemini directly by default. To ask OpenAI whether a draft needs a rewrite, run `npx @kyun.si/codex-polish@beta openai` and enter the key at the hidden terminal prompt. The check sends the current question, draft and any custom polishing prompt to OpenAI and incurs API usage on the project that owns the key. The same command replaces or removes the key. [Credentials guide](plugins/codex-polish/skills/codex-polish-setup/references/credentials.en.md#optional-openai-decisions-api)
 
 ## Useful chat prompts in Codex
 
-- **“Set up Codex Polish.”** Opens your saved settings. You can keep or change the polishing mode (**Normal**, **Turbo**, **Manual · polish only when asked**, or **Turn off polishing**), or pick a Gemini model and thinking level when polishing is on.
+- **“Set up Codex Polish.”** Opens your saved settings. You can keep or change the polishing mode (**Manual · polish only when asked**, **Auto · rewrite when useful**, **Turbo**, or **Turn off polishing**), or pick a Gemini model and thinking level when polishing is on.
 - **“Speak plainly.” “Rewrite.” “Polish.”** Send any of these on its own to rewrite the last reply with Gemini. To apply it to a new answer, ask **“Why does a cache hit still take time? Say it in plain English.”**
-- **“Have Gemini rewrite your last answer in two sentences.”** You can name an earlier answer in the same chat. Asking to rewrite the original again uses the question that first prompted it. If Codex can’t identify the original, it asks you to point it out or quote it. A request to polish or rewrite skips the OpenAI Decisions API even when automatic polishing is set to Normal.
-- **“Switch to Turbo mode.”** Saves Turbo for automatic polishing. To restore Normal, say **“Switch back to Normal mode.”** For a one-time rewrite, say **“Use Turbo for this reply.”**
+- **“Have Gemini rewrite your last answer in two sentences.”** You can name an earlier answer in the same chat. Asking to rewrite the original again uses the question that first prompted it. If Codex can’t identify the original, it asks you to point it out or quote it. A request to polish or rewrite skips the OpenAI Decisions API even when automatic polishing is set to Auto.
+- **“Switch to Turbo mode.”** Saves Turbo for automatic polishing. To restore Auto, say **“Switch to Auto · rewrite when useful.”** For a one-time rewrite, say **“Use Turbo for this reply.”**
 - **“Only polish when I ask.” “Turn off polishing.” “Turn on automatic polishing.”** Switch to manual mode, turn off all automatic and requested rewrites across this Codex profile (keeping your saved model, prompt and key), or turn automatic polishing back on. **“Only show the polished text”** hides the comparison for one reply.
-- **“Choose a rewrite model.”** Pick a model from your Antigravity account and a thinking level it supports. To change just the level, say **“Use High thinking for Gemini.”** Normal and Turbo both use your selection.
-- **“Set my polishing prompt to: Lead with the conclusion and use short sentences.”** Your custom prompt replaces the built-in editing instructions for Normal and Turbo. Say **“Restore the default polishing prompt”** to delete the saved text.
+- **“Choose a rewrite model.”** Pick a model from your Antigravity account and a thinking level it supports. To change just the level, say **“Use High thinking for Gemini.”** Auto and Turbo both use your selection.
+- **“Set my polishing prompt to: Lead with the conclusion and use short sentences.”** Your custom prompt replaces the built-in editing instructions for Auto and Turbo. Say **“Restore the default polishing prompt”** to delete the saved text.
 
 ## What gets sent
 
@@ -64,7 +64,7 @@ Both plugins send the selected text as written, including any keys or tokens it 
 
 **In Codex**, the Gemini workflow uses the following inputs.
 
-- **OpenAI** receives the current question, draft and any custom prompt only when automatic polishing uses the OpenAI Decisions API in Normal mode. If the check is off or unavailable, drafts go directly to Gemini.
+- **OpenAI** receives the current question, draft and any custom prompt only when automatic polishing uses the OpenAI Decisions API in Auto mode. If the check is off or unavailable, drafts go directly to Gemini.
 - **Google** receives the original question and draft when you polish a whole reply, along with any custom profile prompt and directions for this edit. A trusted hook can include up to two earlier exchanges from the same chat by default. Set history to 0–10 exchanges or say **“Leave out history this time.”**
 - **Selected passages:** Saying **“Rewrite this passage in two sentences”** sends the passage, your editing direction, and the profile’s custom prompt or the built-in Turbo prompt. Saying **“Only send this passage to Gemini”** sends just the passage with the built-in Turbo prompt and keeps any extra directions and your profile prompt local. Neither sends the surrounding question or chat history.
 - **Follow-up passage edits:** Asking to shorten that last edited passage again sends the displayed version you chose with your new direction and active prompt, while the original question and chat history stay local. The plugin keeps no draft log of its own.

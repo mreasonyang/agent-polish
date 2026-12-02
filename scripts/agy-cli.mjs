@@ -17,14 +17,14 @@ import { automaticMode, savedModeHook, setEagerPolishTool } from '../plugins/agy
 const fail = (zh, en) => new AgyInstallError(tr(zh, en));
 
 const agyModeLabels = {
-  normal: ['Normal · 按需改写', 'Normal · rewrite when useful'],
-  turbo: ['Turbo · 每次都请 Codex 改写', 'Turbo · ask Codex to rewrite every time'],
   manual: ['仅手动 · 只在我要求时润色', 'Manual · polish only when asked'],
+  normal: ['自动润色 · 有必要才改写', 'Auto · rewrite when useful'],
+  turbo: ['Turbo · 每次都请 Codex 改写', 'Turbo · ask Codex to rewrite every time'],
   off: ['关闭润色', 'Off · turn off polishing']
 };
 const agyDataNotice = [
-  '选择自动润色后，本轮问题和 Antigravity 草稿会发给 Codex 当前配置的模型提供商。Normal 会判断是否需要改写。',
-  'Automatic polishing sends the current question and Antigravity draft to the model provider configured in Codex. In Normal mode the editor decides whether a rewrite would help.'
+  '选择按需改写或 Turbo 后，本轮问题和 Antigravity 草稿会发给 Codex 当前配置的模型提供商。',
+  'Both Auto and Turbo send the current question and Antigravity draft to the model provider configured in Codex.'
 ];
 const agyPackage = '@kyun.si/agy-polish';
 const root = fileURLToPath(new URL('../', import.meta.url));

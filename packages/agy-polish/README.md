@@ -12,11 +12,11 @@ npx @kyun.si/agy-polish@beta setup
 
 In Windows PowerShell, use `npx.cmd` in place of `npx`.
 
-Setup starts with **Manual · polish only when asked**. In Manual the mode hook defaults to off. Explicit edits such as “说人话” still work. Choosing Normal or Turbo enables the mode hook for automatic edits. Off also skips explicit rewrites. AGY Polish uses `gpt-6.2-sol` with Extra High reasoning (`xhigh`) by default. In setup, you can also follow your local Codex settings or choose a model and reasoning effort from your provider. Run `setup` again to change your choices, or use `/polish-settings` in Antigravity.
+Setup puts **Manual · polish only when asked** first and selects it for new profiles. In Manual the mode hook defaults to off. Explicit edits such as “说人话” still work. Choosing **Auto · rewrite when useful** or Turbo enables the mode hook for automatic edits. Off also skips explicit rewrites. AGY Polish uses `gpt-6.2-sol` with Extra High reasoning (`xhigh`) by default. In setup, you can also follow your local Codex settings or choose a model and reasoning effort from your provider. Run `setup` again to change your choices, or use `/polish-settings` in Antigravity.
 
 Start a new `agy` chat and try `/polish Rewrite the previous reply in two sentences.` If Antigravity asks for permission, allow the `polish_reply` tool.
 
-In a terminal, Normal and Turbo show the original draft before automatic polishing, then display the rewrite if it changes. If you decline the tool request, the original draft is already visible.
+In a terminal, Auto and Turbo show the original draft before automatic polishing, then display the rewrite if it changes. If you decline the tool request, the original draft is already visible.
 
 For a full reply rewrite, your Codex provider receives the current draft, its question and your editing directions. For a selected passage, it receives just that passage and the relevant directions.
 

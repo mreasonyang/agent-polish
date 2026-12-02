@@ -387,7 +387,7 @@ hostTest('updating an older Antigravity installation without a saved mode uses M
   assert.ok(!fs.existsSync(fixture.reverseSettings));
 
   const before = install(fixture, ['doctor'], root, reverseInstaller);
-  assert.match(before, /Antigravity polishing mode: Normal/);
+  assert.match(before, /Antigravity polishing mode: Auto · rewrite when useful/);
   assert.match(before, /Codex model: Codex default/);
   install(fixture, ['update'], root, reverseInstaller);
   const after = install(fixture, ['doctor'], root, reverseInstaller);
@@ -455,7 +455,7 @@ test('first terminal and Finder setups preselect Manual in their own host', {
       const session = terminal(fixture, command, args);
       await session.waitFor(reverse ? /Off · turn off polishing/ : /Turn off polishing/);
       assert.match(session.display(), reverse ? /provider configured in Codex/ : /question and Codex draft to Google Gemini/);
-      assert.match(session.display(), /○ Normal[\s\S]*○ Turbo[\s\S]*❯ ● Manual · polish only when asked[\s\S]*○ (?:Off · turn off polishing|Turn off polishing)/);
+      assert.match(session.display(), /❯ ● Manual · polish only when asked[\s\S]*○ Auto · rewrite when useful[\s\S]*○ Turbo[\s\S]*○ (?:Off · turn off polishing|Turn off polishing)/);
       assert.doesNotMatch(session.display(), /Choose a host|Configure both/i);
       assert.deepEqual(fixture.records(), []);
       assert.equal(fs.existsSync(installedForward(fixture)), false);
@@ -559,7 +559,8 @@ test('pressing Enter on ordinary setup keeps legacy settings and a disabled plug
       for (const entry of [installer, reverseInstaller]) {
         const calls = fixture.records().length;
         const session = terminal(fixture, process.execPath, [join(root, entry), 'setup']);
-        const modeLabel = mode === 'off' && entry === installer ? 'Turn off polishing' : mode;
+        const modeLabels = { normal: 'Auto · rewrite when useful', turbo: 'Turbo', off: entry === installer ? 'Turn off polishing' : 'Off' };
+        const modeLabel = modeLabels[mode];
         const keep = new RegExp('❯ ● ' + modeLabel + '[^\\r\\n]* \\(current\\)', 'i');
         await session.waitFor(keep);
         session.write('\r');
@@ -590,7 +591,7 @@ test('cancelling the legacy combined setup after Codex reports that Antigravity 
   const fixture = isolatedHosts(t, { agy: true });
   const combined = terminal(fixture, process.execPath, [join(root, installer), 'setup', '--host', 'both']);
   await combined.waitFor(/❯ ● Manual · polish only when asked[\s\S]*Turn off polishing/);
-  combined.write('\x1b[B\r');
+  combined.write('\x1b[B\x1b[B\x1b[B\r');
   await combined.waitFor(/How should Antigravity replies be polished/);
   combined.write('\x1b');
   await combined.finish();
@@ -630,7 +631,7 @@ test('default Antigravity setup selects a model and effort', {
       write(forward, 'manual\n');
       const session = terminal(fixture, process.execPath, [join(root, reverseInstaller)]);
       await session.waitFor(/❯ ● Manual · polish only when asked[\s\S]*\bOff\b/);
-      session.write('\x1b[A\r');
+      session.write('\x1b[B\x1b[B\r');
       await session.waitFor(lookup);
       session.write('\x1b[B\x1b[B\r');
       await session.waitFor(/❯ ● 模型 Café \((?:account|Codex) default\)[\s\S]*Other model/);

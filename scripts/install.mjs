@@ -978,14 +978,14 @@ function decisionsSummary(checks, lang) {
       ? tr('点名润色会用 Turbo，直接交给 Gemini。', 'Requested rewrites use Turbo and go straight to Gemini.', lang)
       : tr('已关闭润色。', 'Polishing is off.', lang);
     if (checks.rewrite_mode === 'normal' && checks.decisions_mode === 'auto' && checks.openai_key_configured && !checks.openai_key_malformed)
-      return current + tr('切回自动润色后，Normal 会使用你已开启的 OpenAI Decisions API 检查。',
-        ' Switching to automatic polishing will use the OpenAI Decisions API check you enabled for Normal mode.', lang);
+      return current + tr('切回按需改写后，会使用你已开启的 OpenAI Decisions API 检查。',
+        ' Switching to Auto will use the OpenAI Decisions API check you enabled.', lang);
     return current;
   }
   if (checks.rewrite_mode === 'turbo')
     return tr(
-      '自动润色时，Turbo 会跳过 OpenAI Decisions API 检查，把草稿直接交给 Gemini。可在 Codex 里说「恢复普通模式」。',
-      'For automatic polishing, Turbo skips the OpenAI Decisions API check and sends each draft directly to Gemini. Say “Switch back to normal mode” to restore Normal for automatic polishing.',
+      '自动润色时，Turbo 会跳过 OpenAI Decisions API 检查，把草稿直接交给 Gemini。可在 Codex 里说「自动润色时只在有必要时改写」切回按需改写。',
+      'For automatic polishing, Turbo skips the OpenAI Decisions API check and sends each draft directly to Gemini. Say “Switch to Auto · rewrite when useful” to switch back to Auto.',
       lang
     );
   if (checks.decisions_mode === 'off')
@@ -1047,8 +1047,8 @@ const issues = {
     'Unset CODEX_POLISH_AGY_AUTH to use the default Antigravity sign-in (existing-session).'
   ],
   rewrite_mode_invalid: [
-    '自动润色的改写模式无效。点名润色仍使用 Turbo。要恢复自动润色，请在 Codex 里说「恢复普通模式」或「切换到 Turbo 模式」。',
-    'The automatic rewrite mode is invalid. Explicit requests still use Turbo. To restore automatic polishing, ask Codex to “Switch back to normal mode” or “Switch to turbo mode”.'
+    '自动润色的改写模式无效。点名润色仍使用 Turbo。要恢复自动润色，请在 Codex 里说「自动润色时只在有必要时改写」或「切换到 Turbo 模式」。',
+    'The automatic rewrite mode is invalid. Explicit requests still use Turbo. To restore automatic polishing, ask Codex to “Switch to Auto · rewrite when useful” or “Switch to Turbo mode”.'
   ],
   gemini_model_invalid: [
     '改写模型设置无效。请在 Codex 里说「选择改写模型」。',
@@ -1109,8 +1109,8 @@ export async function manageOpenAI(lang, { onboarding = false, input = process.s
     ? t('使用 OpenAI Decisions API 判断是否需要 Gemini 改写？（可选，按用量计费）',
       'Use the OpenAI Decisions API to check whether Gemini should rewrite the draft? (Optional, billed by API usage)')
     : t('可选的 OpenAI Decisions API 检查', 'Optional OpenAI Decisions API check');
-  const details = t('在 Normal 自动润色时，插件会把本轮问题、草稿和你设置的自定义润色提示词发给 OpenAI Decisions API，检查是否需要 Gemini 改写。API 调用由你的 OpenAI 账号付费。',
-    'In Normal mode, automatic polishing sends the current question, draft, and any custom polishing prompt to the OpenAI Decisions API to check whether Gemini should rewrite the draft. Your OpenAI account pays for these API calls.');
+  const details = t('选择按需改写并启用此检查后，插件会把本轮问题、草稿和你设置的自定义润色提示词发给 OpenAI Decisions API，检查是否需要 Gemini 改写。API 调用由你的 OpenAI 账号付费。',
+    'If you select Auto and enable this check, the plugin sends the current question, draft, and any custom polishing prompt to the OpenAI Decisions API to check whether Gemini should rewrite the draft. Your OpenAI account pays for these API calls.');
   const enable = { id: 'enable', name: t('用自己的 OpenAI API 密钥开启检查', 'Enable with my own OpenAI API key') };
   const back = { id: 'back', name: t('返回', 'Back') };
   let choices;
@@ -1146,8 +1146,8 @@ export async function manageOpenAI(lang, { onboarding = false, input = process.s
     if (value === null) return true;
     saveOpenAIKey(value);
     if (action === 'enable') writeProfileSetting(DECISIONS_FILE, null);
-    output.write(t('已保存密钥。Normal 模式自动润色时可使用 OpenAI Decisions API 检查。\n',
-      'Key saved. The OpenAI Decisions API check is available for automatic polishing in Normal mode.\n'));
+    output.write(t('已保存密钥。按需改写可以使用 OpenAI Decisions API 检查。\n',
+      'Key saved. The OpenAI Decisions API check is available in Auto.\n'));
     return true;
   } catch (error) {
     if (error instanceof RangeError)
@@ -1162,9 +1162,9 @@ export function chooseSetupMode(lang, current, input, output) {
   const currentLabel = id => id === current ? tr('（当前）', ' (current)', lang) : '';
   const manualLabel = current ? currentLabel('manual') : tr('（默认）', ' (default)', lang);
   return chooseOption(tr('在 Codex 中如何润色？', 'How should Codex replies be polished?', lang), [
-    { id: 'normal', name: 'Normal' + currentLabel('normal') + tr(' · 按需改写', ' · rewrite when useful', lang) },
-    { id: 'turbo', name: 'Turbo' + currentLabel('turbo') + tr(' · 每次都请 Gemini 改写', ' · ask Gemini to rewrite every time', lang) },
     { id: 'manual', name: tr('仅手动 · 只在我要求时润色', 'Manual · polish only when asked', lang) + manualLabel },
+    { id: 'normal', name: tr('自动润色 · 有必要才改写', 'Auto · rewrite when useful', lang) + currentLabel('normal') },
+    { id: 'turbo', name: 'Turbo' + currentLabel('turbo') + tr(' · 每次都请 Gemini 改写', ' · ask Gemini to rewrite every time', lang) },
     { id: 'off', name: tr('关闭润色', 'Turn off polishing', lang) + currentLabel('off') }
   ], lang, input, output, current ?? DEFAULT_TRIGGER_MODE);
 }
@@ -1389,8 +1389,8 @@ function showCodexSharingNotice(checks, lang) {
     `信任 UserPromptSubmit 后，整条回复的改写最多还会带上前 ${turns} 轮问答。`,
     `With UserPromptSubmit trusted, whole-reply rewrites can also include up to ${turns} earlier exchanges.`, lang));
   if (checks.decisions_mode === 'auto' && checks.openai_key_configured) console.log(tr(
-    '已开启的 OpenAI Decisions API 检查会在 Normal 自动润色时接收本轮问题、草稿和自定义润色提示词。',
-    'Your enabled OpenAI Decisions API check receives the question, draft, and any custom polishing prompt during Normal automatic polishing.', lang));
+    '选择按需改写时，已开启的 OpenAI Decisions API 检查会接收本轮问题、草稿和自定义润色提示词。',
+    'In Auto, your enabled OpenAI Decisions API check receives the question, draft, and any custom polishing prompt.', lang));
 }
 
 export function doctor(checks = checkAgyVersion(readChecks())) {

@@ -197,9 +197,12 @@ if (process.env.POLISH_TEST_MENU_ANSWERS) {
     assert.equal(box.agyRows()[0].version, version[scope(reverse)]);
     assert.match(box.cli(prefix, reverse, ['doctor']), /Antigravity polishing mode: Off/);
     box.cli(prefix, reverse, ['update']);
+    assert.equal(read(box.agySettings), before);
     box.cli(prefix, reverse, ['uninstall']);
     assert.deepEqual(box.agyRows(), []);
-    assert.equal(read(box.agySettings), before);
+    assert.ok(!fs.existsSync(box.agySettings));
+    assert.match(box.cli(prefix, reverse, ['setup'], keys('\x03')), /❯ ● Manual · polish only when asked/);
+    assert.ok(!fs.existsSync(box.agySettings));
     assert.deepEqual(fs.readdirSync(box.profile), []);
   });
 
@@ -291,7 +294,7 @@ if (process.env.POLISH_TEST_MENU_ANSWERS) {
     const reinstalledCodex = box.codexRows();
     compatibility('uninstall', 'agy');
     assert.deepEqual(box.agyRows(), []);
-    assert.equal(read(box.agySettings), reverseSettings);
+    assert.ok(!fs.existsSync(box.agySettings));
     assert.deepEqual(box.codexRows(), reinstalledCodex);
     assert.match(compatibility('doctor', 'both', 1), /Node\.js/);
   });

@@ -79,7 +79,7 @@ Run maintenance commands for the plugin you installed.
 | Update while keeping settings | `npx @kyun.si/codex-polish@beta update` | `npx @kyun.si/agy-polish@beta update` |
 | Uninstall | `npx @kyun.si/codex-polish@beta uninstall` | `npx @kyun.si/agy-polish@beta uninstall` |
 
-Agy Polish keeps its settings after uninstall so you can reuse them later.
+Updating AgY Polish keeps its settings. Uninstalling removes its polishing settings so the next installation starts in Manual.
 
 In Windows PowerShell, use `npx.cmd` to run `doctor`, `update`, and `uninstall`. `doctor` checks local dependencies, your saved settings and hook trust. Ask **“Choose a rewrite model”** to check your Antigravity sign-in and see the available models. Both installers accept `update --hook on` or `update --hook off` to change just their own hook. Start a new chat after changing the hook. Codex can ask for trust again when a registered hook changes.
 

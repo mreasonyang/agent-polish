@@ -79,7 +79,7 @@ Codex 交互终端在改稿末尾显示一行提示。回复 **“查看原稿�
 | 保留设置并更新 | `npx @kyun.si/codex-polish@beta update` | `npx @kyun.si/agy-polish@beta update` |
 | 卸载 | `npx @kyun.si/codex-polish@beta uninstall` | `npx @kyun.si/agy-polish@beta uninstall` |
 
-卸载 Agy Polish 会保留这一侧的模式和模型，重装时可以沿用。
+更新 AgY Polish 会保留润色设置。卸载会删除这些设置，下次安装默认选中「仅手动」。
 
 在 Windows PowerShell 中，使用 `npx.cmd` 调用 `doctor`、`update` 和 `uninstall`。`doctor` 检查本机依赖、已保存的设置和 hook 信任状态。要确认 Antigravity 登录是否可用，可以说 **“选择改写模型”**，查看账号当前能用的模型。两个安装器都支持 `update --hook on` 和 `update --hook off`，可以单独开关各自的 hook。更改后请新开聊天。更新已注册的 hook 时，Codex 可能提示你重新信任。
 

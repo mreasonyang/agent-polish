@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Manage the native Antigravity installation of agy-polish.
 import * as fs from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { agyExecutable, canonical, compareVersions, interactiveTerminal, LEGACY_BOTH_SETUP, npmChannel, windows } from './installer_common.mjs';
@@ -13,6 +14,7 @@ import {
   changeAgyPlugin, installAgyPlugin, loadAgySettings, checkCodexProvider
 } from './agy_install.mjs';
 import { automaticMode, savedModeHook, setEagerPolishTool } from '../plugins/agy-polish/scripts/mode-hook-config.mjs';
+import { removeSettings } from '../plugins/agy-polish/scripts/settings.mjs';
 
 const fail = (zh, en) => new AgyInstallError(tr(zh, en));
 
@@ -197,7 +199,12 @@ async function runAgyHost(action, plan, installDependency, lang, hook) {
       if (before) changeAgyPlugin('uninstall');
       if (installedAgy()) throw fail('agy 仍显示插件已安装，请再试一次卸载。', 'agy still lists the plugin as installed. Run uninstall again.');
       setEagerPolishTool(before?.path ?? join(profile, 'plugins', 'agy-polish'), false);
-      console.log(t('agy-polish 已卸载，模式和模型设置已保留。', 'agy-polish is uninstalled. Your mode and model settings were kept.'));
+      try { await removeSettings(); }
+      catch {
+        throw fail('插件已移除，但无法删除 agy-polish 设置。请检查设置目录的权限后重试。',
+          'The plugin was removed, but its settings could not be deleted. Check the settings directory permissions and run uninstall again.');
+      }
+      console.log(t('agy-polish 已卸载，润色设置已删除。', 'agy-polish and its polishing settings were removed.'));
       return null;
     }
     if (action === 'update' && !before) {

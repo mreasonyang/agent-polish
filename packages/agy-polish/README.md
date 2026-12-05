@@ -28,6 +28,6 @@ npx @kyun.si/agy-polish@beta update
 npx @kyun.si/agy-polish@beta uninstall
 ```
 
-Use `update --hook on` or `update --hook off` to change just the mode hook. Start a new chat after changing it. AGY Polish keeps your mode and model settings when you update or uninstall the plugin.
+Use `update --hook on` or `update --hook off` to change just the mode hook. Start a new chat after changing it. Updates keep your polishing settings. Uninstall removes the plugin and its polishing settings. The next installation starts in Manual.
 
 [Agent Polish source and documentation](https://github.com/mreasonyang/agent-polish) · [Apache-2.0 License](LICENSE)

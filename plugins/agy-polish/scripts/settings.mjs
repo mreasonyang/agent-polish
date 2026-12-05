@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
-  mkdirSync, readFileSync, renameSync, rmSync, writeFileSync
+  lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync
 } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -58,6 +58,19 @@ export function readSettings({ legacyDefaults = false } = {}) {
   return preferences(readDocument(settingsPath()), legacyDefaults);
 }
 
+function withSettingsLock(file, action) {
+  // A separate directory also works when the installer already holds the host profile lock.
+  const writer = join(dirname(file), '.settings-writer');
+  mkdirSync(writer, { recursive: true, mode: 0o700 });
+  return withLock(writer, () => action(writer));
+}
+
+export async function removeSettings() {
+  const file = settingsPath();
+  if (!lstatSync(file, { throwIfNoEntry: false })) return;
+  await withSettingsLock(file, () => rmSync(file, { force: true }));
+}
+
 const lockWait = new Int32Array(new SharedArrayBuffer(4));
 
 function replaceSettings(source, destination) {
@@ -84,10 +97,7 @@ export async function writeSettings(patch, hookRoot, profileInstall = false) {
   if (!keys.length) return readSettings();
 
   const file = settingsPath();
-  // A separate directory also works when the installer already holds the host profile lock.
-  const writer = join(dirname(file), '.settings-writer');
-  mkdirSync(writer, { recursive: true, mode: 0o700 });
-  return withLock(writer, () => {
+  return withSettingsLock(file, writer => {
     // Store the choice itself so changing only the model can use that model's default effort.
     const current = readDocument(file);
     const document = { ...EMPTY_SETTINGS, ...current, ...patch };

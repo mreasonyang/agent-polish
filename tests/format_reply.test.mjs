@@ -42,7 +42,7 @@ test('the changed reply comes first and the closed disclosure credits Gemini and
   for (const [display_language, source_label, summary] of [
     ['zh', 'gpt', 'Gemini 改写 · 查看 GPT 原稿'],
     ['en', 'gpt', 'Rewritten by Gemini · View original GPT draft'],
-    ['zh', 'quoted', 'Gemini 改写 · 查看原文'],
+    ['zh', 'quoted', 'Gemini 改写 · 查看改写前的原文'],
     ['en', 'quoted', 'Rewritten by Gemini · View original text'],
   ]) {
     for (const trigger of ['auto', 'explicit']) {
@@ -68,7 +68,7 @@ test('terminal Markdown keeps arbitrary source text on one hidden line and recov
   const draft = ' 前文 "引号" \\n\r\n\r\n~~~html\n<details>示例</details>\n~~~\n\u2028\uE200\uE202\uE201\u2029\t';
   const candidate = 'A [link](https://example.org).\r\n\r\n~~~js\n  indented code  \n';
   for (const [display_language, source_label, hint] of [
-    ['zh', 'gpt', '查看原稿'], ['zh', 'quoted', '查看原文'],
+    ['zh', 'gpt', '查看原稿'], ['zh', 'quoted', '查看改写前的原文'],
     ['en', 'gpt', 'show the original draft'], ['en', 'quoted', 'show the original text'],
   ]) {
     const input = { draft, candidate, display_language, source_label };
@@ -82,6 +82,10 @@ test('terminal Markdown keeps arbitrary source text on one hidden line and recov
     assert.deepEqual(readReplyDisplay(display_text), { visible: candidate, original: draft });
     assert.equal(readReplyDisplay(display_text.replace('indented code', 'changed code')), null);
     assert.equal(originalReplyText(display_text), draft);
+    if (display_language === 'zh' && source_label === 'quoted') {
+      const previous = display_text.replace('回复「查看改写前的原文」可对照。', '回复「查看原文」可对照。');
+      assert.deepEqual(readReplyDisplay(previous), { visible: candidate, original: draft });
+    }
     assert.deepEqual(formatReply({ ...input, display_language: undefined }, { terminal: true }), { text: candidate });
     assert.deepEqual(formatReply({ ...input, candidate: draft }, { trigger: 'explicit', terminal: true }),
       formatReply({ ...input, candidate: draft }, { trigger: 'explicit' }));

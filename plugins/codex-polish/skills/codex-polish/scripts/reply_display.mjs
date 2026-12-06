@@ -2,8 +2,9 @@ import { createHash } from 'node:crypto';
 
 const DISPLAY_LABELS = {
   zh: { polished: 'Gemini 润色版', credit: 'Gemini 改写', original: '查看 GPT 原稿', unchanged: 'Gemini 返回了原稿',
-    quoted: '查看原文', unchangedQuote: 'Gemini 返回了原文', period: '。',
-    draftHint: 'Gemini 改写 · 回复「查看原稿」可对照。', quoteHint: 'Gemini 改写 · 回复「查看原文」可对照。' },
+    quoted: '查看改写前的原文', unchangedQuote: 'Gemini 返回了原文', period: '。',
+    draftHint: 'Gemini 改写 · 回复「查看原稿」可对照。', quoteHint: 'Gemini 改写 · 回复「查看改写前的原文」可对照。',
+    previousQuoted: '查看原文', previousQuoteHint: 'Gemini 改写 · 回复「查看原文」可对照。' },
   en: { polished: 'Polished by Gemini', credit: 'Rewritten by Gemini', original: 'View original GPT draft', unchanged: 'Gemini returned the original draft',
     quoted: 'View original text', unchangedQuote: 'Gemini returned the original text', period: '.',
     draftHint: 'Rewritten by Gemini. Ask “show the original draft” to compare.', quoteHint: 'Rewritten by Gemini. Ask “show the original text” to compare.' },
@@ -53,9 +54,9 @@ function readTerminalComparison(reply) {
   if (!start || end < 0) return null;
   let original;
   try { original = JSON.parse(reply.slice(start[0].length, end)); } catch { return null; }
-  for (const { draftHint, quoteHint } of Object.values(DISPLAY_LABELS)) {
-    for (const hint of [draftHint, quoteHint]) {
-      if (!reply.endsWith('\n\n' + hint)) continue;
+  for (const { draftHint, quoteHint, previousQuoteHint } of Object.values(DISPLAY_LABELS)) {
+    for (const hint of [draftHint, quoteHint, previousQuoteHint]) {
+      if (!hint || !reply.endsWith('\n\n' + hint)) continue;
       const visible = reply.slice(end + 2, -(hint.length + 2));
       if (terminalComparison(visible, original, hint) === reply) return { visible, original };
     }
@@ -77,7 +78,7 @@ function comparison(reply) {
   const prefix = label => html ? `<details><summary>${label}</summary>\n\n` : `:::github-details{summary=${JSON.stringify(label)}}\n\n`;
   for (const labels of Object.values(DISPLAY_LABELS)) {
     let visible = reply.slice(0, split);
-    const originals = [labels.original, labels.quoted];
+    const originals = [labels.original, labels.quoted, labels.previousQuoted].filter(Boolean);
     let label = originals.map(source => labels.credit + ' · ' + source).find(source => disclosure.startsWith(prefix(source)));
     if (!label) {
       const heading = [`**${labels.polished}**\n\n`, `**${labels.polished}**${STATUS_MARK}\n\n`]

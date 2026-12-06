@@ -13,4 +13,4 @@ With a new question, answer it fully and use your complete unsent final reply as
 
 Put additional edit directions in `rewrite_request`. For a standalone “说人话”, pass the previous assistant reply unchanged as `draft` and the user's exact request as `rewrite_request`. For a selected passage, supply its exact text as `selection` and keep the whole reply in `draft`; the tool returns the entire reply with only that passage replaced. If the selection occurs more than once, use enough surrounding text to identify the intended passage without editing neighboring text, or ask the user to identify it. Do not automatically enrich any of these fields with chat history.
 
-Return the full text from the tool as the final reply verbatim. If the tool is unavailable or fails, use the exact draft. Do not run automatic polishing on this turn as well.
+Deliver the tool result using the plugin's reply polishing rule. Run polishing at most once on this turn.

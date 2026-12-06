@@ -264,7 +264,7 @@ const REWRITE_SHORTCUTS = new Set([
   'rewrite', 'rewrite it', 'polish', 'polish it', 'speak plainly', 'plain english', 'in plain english',
   'say it in plain english', 'say that in plain english', 'put it in plain english', 'put that in plain english',
 ]);
-const VIEW_ORIGINAL_SHORTCUTS = new Set(['查看原稿', '查看原文', 'show the original draft', 'show the original text']);
+const VIEW_ORIGINAL_SHORTCUTS = new Set(['查看原稿', '查看原文', '查看改写前的原文', 'show the original draft', 'show the original text']);
 
 export function runHook() {
   if (!supportedNode()) {

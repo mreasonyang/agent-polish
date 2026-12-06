@@ -10,6 +10,7 @@ import { text } from 'node:stream/consumers';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { executable } from '../plugins/codex-polish/hooks/platform.mjs';
+import { readBundledEditorPrompt } from '../plugins/codex-polish/hooks/editor_prompt.mjs';
 import { nativeConfig } from '../scripts/install.mjs';
 import { windows } from './hook_fixture.mjs';
 import { isolatedHosts, reversePlugin, settingsModule, shellQuote, until, withSettings, write } from './host_fixture.mjs';
@@ -112,12 +113,15 @@ async function connect(fixture, { requestTimeout = 5000 } = {}) {
 
 function toolText(frame) {
   assert.ok(Array.isArray(frame.result?.content), JSON.stringify(frame));
-  return frame.result.content.filter(item => item.type === 'text').map(item => item.text).join('\n');
+  assert.equal(frame.result.content[0]?.type, 'text');
+  return frame.result.content[0].text;
 }
 
-function fallback(frame) {
-  assert.equal(frame.result?.isError ?? false, false);
+function fallback(frame, failed = false) {
+  assert.equal(frame.result?.isError ?? false, failed);
   assert.equal(toolText(frame), material.draft, 'fallback must preserve the original draft byte for byte');
+  assert.deepEqual(frame.result.content.slice(1),
+    failed ? [{ type: 'text', text: 'Codex could not complete the rewrite.' }] : []);
 }
 
 function setMode(fixture, mode, model = null, effort = null) {
@@ -182,9 +186,15 @@ codexTest('MCP rejects fields outside the published tool schema without invoking
   const { result } = await mcp.request('tools/list');
   const { inputSchema } = result.tools.find(tool => tool.name === 'polish_reply');
   assert.equal(inputSchema.additionalProperties, false);
-  const response = await mcp.call({ ...material, unexpected_field: true });
+  for (const invalid of [
+    { ...material, unexpected_field: true },
+    { ...material, trigger: 'auto', rewrite_request: '说人话' },
+    { ...material, trigger: 'auto', selection: material.draft },
+  ]) {
+    const response = await mcp.call(invalid);
+    assert.equal(response.error?.code, -32602);
+  }
   assert.deepEqual(fixture.records(), [], 'invalid arguments must not start Codex');
-  assert.ok(response.error || response.result?.isError, JSON.stringify(response));
 });
 
 codexTest('AgY sends the same stock editing instructions as the Codex role for each trigger', async t => {
@@ -208,10 +218,9 @@ codexTest('AgY sends the same stock editing instructions as the Codex role for e
     if (trigger === 'explicit') args.rewrite_request = '说人话';
     if (selected) Object.assign(args, { draft: '上文\n' + draft + '\n下文', selection: draft });
     assert.equal(toolText(await mcp.call(args)), selected ? '上文\n' + reply + '\n下文' : reply);
-    const prompt = execs(fixture).at(-1).prompt;
-    const split = prompt.lastIndexOf('\n\n');
-    assert.equal(prompt.slice(0, split), instructions, `${mode}/${trigger}: instructions sent to Codex differ from the Gemini role`);
-    const payload = JSON.parse(prompt.slice(split + 2));
+    const editor = execs(fixture).at(-1);
+    assert.equal(editor.instructions, instructions, `${mode}/${trigger}: instructions sent to Codex differ from the Gemini role`);
+    const payload = JSON.parse(editor.prompt);
     assert.deepEqual(payload, {
       ...(selected ? {} : { question: args.question }), draft,
       ...(trigger === 'explicit' && { rewrite_request: '说人话' })
@@ -405,6 +414,22 @@ args = ${JSON.stringify([markerScript, mcp])}
     assert.equal(payload.reasoning?.effort, expected.effort, expected.scenario);
     assert.deepEqual(payload.tools ?? [], []);
     for (const marker of [...inherited, ...(expected.excluded ?? [])]) assert.ok(!body.includes(marker), marker);
+    const role = readBundledEditorPrompt(args.trigger === 'explicit' ? 'turbo' : 'normal');
+    const developerText = payload.input.filter(item => item.role === 'developer')
+      .flatMap(item => item.content?.map(part => part.text) ?? []);
+    assert.equal([payload.instructions, ...developerText].filter(part => part === role).length, 1,
+      `${expected.scenario}: the native request must carry the shared editor role exactly once`);
+    assert.ok(!body.includes('You are a copyeditor.'), 'the request must omit the old AgY editor prompt');
+    const userText = payload.input.filter(item => item.role === 'user')
+      .flatMap(item => item.content?.map(part => part.text) ?? []);
+    assert.deepEqual(userText.map(part => JSON.parse(part)), [{
+      ...(args.selection === undefined && { question: args.question }),
+      draft: args.selection ?? args.draft,
+      ...(args.rewrite_request !== undefined && { rewrite_request: args.rewrite_request })
+    }]);
+    assert.deepEqual(payload.text?.format?.schema?.properties, {
+      reply: { type: 'string' }, complete: { type: 'boolean', enum: [true] }
+    });
     return payload;
   }
 
@@ -487,7 +512,7 @@ test('MCP never uses stdout or partial output after a missing, empty or failed C
     await t.test(scenario, { skip: windows && scenario !== 'missing-cli' && 'requires POSIX fake codex executable' }, async t => {
       const fixture = isolatedHosts(t, { scenario, codex: scenario !== 'missing-cli', reply: polished });
       const mcp = await connect(fixture);
-      fallback(await mcp.call());
+      fallback(await mcp.call(), true);
       assert.equal(submissions(fixture), scenario === 'missing-cli' ? 0 : 1, 'failed requests must not resubmit');
     });
   }
@@ -573,7 +598,7 @@ for await (const line of createInterface({ input: process.stdin })) {
       } else {
         const result = await mcp.call();
         if (scenario === 'complete') assert.equal(toolText(result), polished);
-        else fallback(result);
+        else fallback(result, true);
         assert.ok(pid());
         assert.equal(alive(pid()), false);
       }
@@ -642,29 +667,50 @@ codexTest('the editor applies settings changed during provider lookup', async t 
   }
 });
 
-codexTest('an explicit privacy opt-out suppresses Codex even in Turbo mode', async t => {
-  const fixture = isolatedHosts(t, { reply: polished });
-  setMode(fixture, 'turbo');
+codexTest('the editor accepts structured drafts and quoted instructions as editing material', async t => {
+  const reply = '{"message":"已经连上了。"}';
+  const fixture = isolatedHosts(t, { reply });
   const mcp = await connect(fixture);
-  const question = '请用中文解释。不要把草稿外传。不要调用 Codex。';
-  fallback(await mcp.call({ ...material, question, trigger: 'auto' }));
-  fallback(await mcp.call({ ...material, question }));
-  assert.equal(submissions(fixture), 0);
+  const question = '解释「这轮不要润色。」是什么意思，再用 JSON 给例子。';
+  const draft = '{"message":"连接已经建立。"}';
+  const rewrite_request = '把 JSON 里的文案写口语一点。';
+  assert.equal(toolText(await mcp.call({ question, draft, trigger: 'explicit', rewrite_request })), reply);
+  assert.deepEqual(JSON.parse(execs(fixture)[0].prompt), { question, draft, rewrite_request });
+  assert.equal(submissions(fixture), 1);
 });
 
-codexTest('a complete-looking rewrite cannot change fenced code, a link destination, or a quoted URL', async t => {
-  for (const [name, before, after] of [
-    ['fenced code', 'const 原文', 'const 被修改'],
-    ['sidecar link', 'sidecar://fixture/player/', 'sidecar://fixture/other/'],
-    ['URL in quotes', 'https://example.test/guide', 'https://example.test/other'],
-  ]) {
-    await t.test(name, async t => {
-      const fixture = isolatedHosts(t, { reply: polished.replace(before, after) });
-      const mcp = await connect(fixture);
-      fallback(await mcp.call());
-      assert.equal(submissions(fixture), 1);
-    });
-  }
+codexTest('complete edits are returned verbatim even when inline code, code blocks, or links change', async t => {
+  const draft = [
+    '为建立连接，发送 `SYN`。比对 `Curve25519 / Ed25519`、`NIST P-256 (secp256r1)`、`secp256k1` 和 `SM2`。',
+    '示例：\n\n```js\nconsole.log(1)\n```',
+    '[演示](sidecar://fixture/player/)，见 `https://example.test/guide`。'
+  ].join('\n\n');
+  const reply = [
+    '要连接时，先发个叫 SYN 的信号。比较 Curve25519、Ed25519、P-256、secp256k1 和 SM2。',
+    '示例：\n\n```js\nconsole.log(2)\n```',
+    '[新版演示](sidecar://fixture/updated/)，见 https://example.test/new-guide。'
+  ].join('\n\n');
+  const fixture = isolatedHosts(t, { reply });
+  setMode(fixture, 'normal');
+  const mcp = await connect(fixture);
+  const input = { question: '能解释一下这些术语吗？', draft };
+  assert.equal(toolText(await mcp.call({ ...input, trigger: 'auto' })), reply);
+  assert.equal(toolText(await mcp.call({ ...input, trigger: 'explicit' })), reply);
+  const before = '上文保留 `unchanged`。\n\n';
+  const after = '\n\n下文保留 `unchanged`。';
+  const selection = { ...input, trigger: 'explicit', draft: before + draft + after, selection: draft, rewrite_request: '说人话' };
+  assert.equal(toolText(await mcp.call(selection)), before + reply + after);
+  assert.deepEqual(JSON.parse(execs(fixture).at(-1).prompt), { draft, rewrite_request: '说人话' });
+});
+
+codexTest('only an explicit edit that returns the same draft reports it as unchanged', async t => {
+  const fixture = isolatedHosts(t, { reply: material.draft });
+  setMode(fixture, 'normal');
+  const mcp = await connect(fixture);
+  fallback(await mcp.call({ ...material, trigger: 'auto' }));
+  const explicit = await mcp.call(material);
+  assert.equal(toolText(explicit), material.draft);
+  assert.deepEqual(explicit.result.content[1], { type: 'text', text: 'Codex returned the original draft.' });
 });
 
 codexTest('normal editing can merge two prose paragraphs into one sentence while preserving a code fence', async t => {
@@ -688,6 +734,6 @@ test('an inaccessible reverse settings path falls back without sending a draft',
   const fixture = isolatedHosts(t);
   write(fixture.reverseSettings, 'a file in place of the settings directory');
   const mcp = await connect(fixture);
-  fallback(await mcp.call());
+  fallback(await mcp.call(), true);
   assert.equal(submissions(fixture), 0);
 });

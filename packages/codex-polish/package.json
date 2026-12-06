@@ -1,6 +1,6 @@
 {
   "name": "@kyun.si/codex-polish",
-  "version": "0.0.4-beta.9",
+  "version": "0.0.4-beta.10",
   "description": "Polish Codex replies with Gemini · 用 Gemini 润色 Codex 回复",
   "license": "Apache-2.0",
   "type": "module",

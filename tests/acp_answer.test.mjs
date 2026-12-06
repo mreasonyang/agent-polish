@@ -45,7 +45,7 @@ test('offline rendering accepts only the completed text for the submitted sessio
 test('an explicit rewrite keeps the comparison when the agent omits the language; only a body-only request hides it', t => {
   const opts = { ...scope(t), trigger: 'explicit', selection: true };
   const input = { draft: '原文', output: chunk('改稿') + end() };
-  for (const [lang, label] of [['zh', '查看原文'], ['en', 'View original text']]) {
+  for (const [lang, label] of [['zh', '查看改写前的原文'], ['en', 'View original text']]) {
     writeProfileSetting(LANGUAGE_FILE, lang);
     const rendered = completedAnswer(input, opts);
     assert.ok(rendered.startsWith('改稿\n\n<details>'));

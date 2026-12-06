@@ -21,4 +21,4 @@ text(result.markdown ?? result);
 
 上面的代码只加载本技能随包安装的固定文件。实际编辑要求和语言跟随用户。其他原稿、选段、严格格式及失败处理见[回复润色流程](WORKFLOW.md)。若已知 hook 关闭或未受信任，第一次调用即可附上 `fallback:{question,draft}` 填入同一聊天里可核实的原文。读取器优先使用索引。先前调用返回 `previous_reply_unavailable` 且 `submission=not_sent` 时，也可这样补入原文。整个调用直接使用本地读取器，无需先单独运行 `previous_reply.mjs`、`acp_payload.mjs` 或打印协议输出。
 
-“查看原稿”“查看原文”或 “show the original draft/text” 是本地查看请求。沿用上面的调用，将输入替换为 `{show_original:true, turns_back:1}`，只把取回的原文逐字发送一次。没有索引时，优先从当前聊天中该改稿自带的原文对照取回。这个操作无需启动 agy。\n
+“查看原稿”“查看原文”“查看改写前的原文”或 “show the original draft/text” 是本地查看请求。沿用上面的调用，将输入替换为 `{show_original:true, turns_back:1}`，只把取回的原文逐字发送一次。没有索引时，优先从当前聊天中该改稿自带的原文对照取回。这个操作无需启动 agy。\n

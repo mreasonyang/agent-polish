@@ -14,7 +14,7 @@ const instructions = {
 
 const terminalDraft = 'For automatic polishing in this interactive terminal, first send the complete draft as visible assistant text before making the tool call. ' +
   'Label that message “Original draft” in the user’s language. Pass the same draft text without the label to polish_reply with trigger auto. ' +
-  'After a successful edit, send the returned rewrite verbatim. If the call fails or returns the original draft, end the turn without repeating the draft. ' +
+  'After a successful edit, send the returned rewrite verbatim. If the call fails, report the status and keep the draft visible above. If the call returns the original draft, end the turn without repeating it. ' +
   'Use the usual workflow for explicit polishing requests and for turns that should skip polishing.';
 
 function modeContext() {
@@ -36,7 +36,7 @@ function modeContext() {
       ? 'For this request, return the previous assistant reply verbatim. Do not call polish_reply or invoke Codex.'
       : 'The user explicitly asks for the previous reply in plain language. Call polish_reply once with trigger "explicit". ' +
         'Use the complete previous assistant reply verbatim as draft, its original question if available, and the exact user request as rewrite_request. ' +
-        'Send the original reply to the editor before rewriting any of it yourself. Return the tool result verbatim.';
+        'Send the original reply to the editor before rewriting any of it yourself. Deliver the tool result as specified in the plugin rule.';
     guidance += ' If there is no previous reply, ask which text to rewrite.';
   }
   return {

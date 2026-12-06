@@ -52,6 +52,8 @@ if (args.includes('--version')) {
   const flag = args.findIndex(arg => arg === '-o' || arg === '--output-last-message');
   const output = flag < 0 ? args.find(arg => arg.startsWith('--output-last-message='))?.split(/=(.*)/s)[1] : args[flag + 1];
   const prompt = (await buffer(process.stdin)).toString('utf8');
+  const role = args.find(arg => arg.startsWith('model_instructions_file='));
+  const instructions = role && fs.readFileSync(JSON.parse(role.slice('model_instructions_file='.length)), 'utf8');
   assert.ok(output, 'Codex exec requires an output file');
   console.log('UNTRUSTED_STDOUT_CHUNK');
   if (scenario === 'empty') fs.writeFileSync(output, ' \n\t\n');
@@ -63,7 +65,7 @@ if (args.includes('--version')) {
   if (scenario === 'incomplete') fs.writeFileSync(output, result(body, false));
   if (scenario === 'truncated') fs.writeFileSync(output, '{"reply":' + JSON.stringify(body));
   if (scenario === 'success') fs.writeFileSync(output, result(body));
-  record({ kind: 'exec', prompt, pid: process.pid, cwd: process.cwd(), profile });
+  record({ kind: 'exec', prompt, instructions, pid: process.pid, cwd: process.cwd(), profile });
   if (scenario === 'cancel') await sleep(12_000);
   if (scenario === 'permission-denied') console.error('Permission denied: cached output');
   if (scenario === 'nonzero' || scenario === 'permission-denied') process.exitCode = 1;

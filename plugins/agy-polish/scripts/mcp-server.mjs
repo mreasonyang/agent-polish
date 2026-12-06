@@ -7,7 +7,7 @@ import { eagerPolishAvailable } from './mode-hook-config.mjs';
 const versions = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const tool = {
   name: 'polish_reply',
-  description: 'Polish one complete Antigravity draft with the local Codex CLI when the current polishing settings permit it. The response text is the entire final reply, or the original draft unchanged if skipped or unsuccessful.',
+  description: 'Polish one Antigravity draft with the local Codex CLI. The first text item is the complete reply, or the original draft if skipped or unsuccessful. A second text item, if present, reports the outcome.',
   inputSchema: polishInputSchema
 };
 const available = () => eagerPolishAvailable(dirname(import.meta.dirname), process.argv.slice(2));
@@ -28,8 +28,11 @@ async function call(id, input) {
   const controller = new AbortController();
   active.set(id, controller);
   try {
-    const text = await polishReply(input, { signal: controller.signal, available });
-    if (!controller.signal.aborted) write({ id, result: { content: [{ type: 'text', text }] } });
+    const { text, notice, failed } = await polishReply(input, { signal: controller.signal, available });
+    if (controller.signal.aborted) return;
+    const content = [{ type: 'text', text }];
+    if (notice) content.push({ type: 'text', text: notice });
+    write({ id, result: { content, ...(failed && { isError: true }) } });
   } finally {
     active.delete(id);
   }

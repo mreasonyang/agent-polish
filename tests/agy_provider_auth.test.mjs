@@ -137,7 +137,7 @@ exec ${guard}${command} "$@" 2>> ${shellQuote(stderrLog)}
     }, 15);
     try {
       const result = await polishReply(${JSON.stringify(material)}, { signal: controller.signal, timeout: 5000 });
-      console.log(JSON.stringify({ reply: result, finishedAt: Date.now() }));
+      console.log(JSON.stringify({ reply: result.text, finishedAt: Date.now() }));
     } finally {
       clearInterval(cancellation);
     }

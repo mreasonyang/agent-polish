@@ -141,13 +141,13 @@ async function prepareAgySetup(interactive, lang) {
 async function doctorAgy(lang) {
   const t = (zh, en) => tr(zh, en, lang);
   const entry = installedAgy();
-  // Doctor describes the plugin Antigravity is running, even before the user updates it.
+  // Native registration reports the installed files, which a running MCP server may not have reloaded.
   const legacyDefaults = entry && compareVersions(entry.version, '0.0.4-beta.6',
     () => fail('没法确定 agy-polish 的版本。', "Couldn't determine the agy-polish version.")) < 0;
   const { current: { mode, model, effort } } = await loadAgySettings({ legacyDefaults });
   console.log(t('Antigravity 润色模式：', 'Antigravity polishing mode: ') + t(...agyModeLabels[mode]));
   if (entry) {
-    console.log(t('agy-polish 已安装，版本 ', 'agy-polish is installed, version ') + entry.version +
+    console.log(t('agy-polish 已安装，磁盘版本 ', 'agy-polish is installed on disk, version ') + entry.version +
       (entry.enabled ? '' : t('（已停用）', ' (disabled)')));
     const hook = savedModeHook(entry.path);
     if (hook !== undefined) console.log(hook
@@ -219,6 +219,7 @@ async function runAgyHost(action, plan, installDependency, lang, hook) {
         'This package is older than the installed agy-polish. Use a newer package.');
     }
     const previousHook = hook === undefined && before && !plan?.patch.mode ? savedModeHook(before.path) : undefined;
+    const needsMcpRestart = before?.enabled && !fs.existsSync(join(before.path, 'scripts', 'mcp-runtime.mjs'));
     const auto = hook !== 'off' && (hook === 'on' || previousHook !== false) &&
       automaticMode(plan?.mode ?? (await loadAgySettings()).current.mode);
     const hookEnabled = hook === undefined
@@ -244,6 +245,11 @@ async function runAgyHost(action, plan, installDependency, lang, hook) {
       : t('agy-polish 已安装，版本 ', 'agy-polish is installed, version ') + version);
     if (!entry.enabled) console.log(t('插件目前仍是停用状态，可在 Antigravity 的插件设置中启用。',
       'The plugin is still disabled. You can enable it in Antigravity plugin settings.'));
+    if (needsMcpRestart) {
+      console.log(t(
+        '这次升级后，已打开的 Antigravity 会话需重启 agy-polish MCP 服务一次。终端打开 /mcp，桌面打开「自定义 → 已安装 → MCP Servers」，选择 agy-polish 的 Restart。此后的更新会在下一次润色时生效。',
+        'For this upgrade, restart the agy-polish MCP server once in open sessions. Open /mcp in the terminal or Customizations → Installed → MCP Servers in the app, then select Restart for agy-polish. Future updates take effect on the next polish request.'));
+    }
     return entry;
   });
   if (!plan) return 0;

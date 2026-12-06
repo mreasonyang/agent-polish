@@ -28,6 +28,8 @@ npx @kyun.si/agy-polish@beta update
 npx @kyun.si/agy-polish@beta uninstall
 ```
 
-Use `update --hook on` or `update --hook off` to change just the mode hook. Start a new chat after changing it. Updates keep your polishing settings. Uninstall removes the plugin and its polishing settings. The next installation starts in Manual.
+Updates keep your polishing settings and take effect on the next polish request. If the installer asks for a one-time restart when upgrading from an older version, open `/mcp` in the terminal or **Customizations → Installed → MCP Servers** in the app and choose **Restart** for agy-polish. [Antigravity MCP guide](https://antigravity.google/docs/mcp/)
+
+Use `update --hook on` or `update --hook off` to change just the mode hook. Start a new chat after changing it. Uninstall removes the plugin and its polishing settings. The next installation starts in Manual.
 
 [Agent Polish source and documentation](https://github.com/mreasonyang/agent-polish) · [Apache-2.0 License](LICENSE)

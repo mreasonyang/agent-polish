@@ -38,9 +38,9 @@ function alive(pid) {
   catch (error) { if (error.code === 'ESRCH') return false; throw error; }
 }
 
-async function connect(fixture, { requestTimeout = 5000 } = {}) {
-  const staged = join(fixture.base, '已安装 plugin');
-  fs.cpSync(reversePlugin, staged, { recursive: true });
+async function connect(fixture, { requestTimeout = 5000, installedPath } = {}) {
+  const staged = installedPath ?? join(fixture.base, '已安装 plugin');
+  if (!installedPath) fs.cpSync(reversePlugin, staged, { recursive: true });
   const config = JSON.parse(fs.readFileSync(join(staged, 'mcp_config.json'), 'utf8'));
   const [server] = Object.values(config.mcpServers ?? {}).filter(entry => entry.command);
   assert.ok(server, 'plugin must declare a stdio MCP server in mcp_config.json');
@@ -108,7 +108,7 @@ async function connect(fixture, { requestTimeout = 5000 } = {}) {
   send({ method: 'notifications/initialized' });
   const call = (args = material, id) => request('tools/call', { name: 'polish_reply', arguments: args }, id);
   const disconnect = () => child.stdin.end();
-  return { request, send, call, replies, disconnect };
+  return { request, send, call, replies, disconnect, capabilities: result.capabilities };
 }
 
 function toolText(frame) {
@@ -195,6 +195,36 @@ codexTest('MCP rejects fields outside the published tool schema without invoking
     assert.equal(response.error?.code, -32602);
   }
   assert.deepEqual(fixture.records(), [], 'invalid arguments must not start Codex');
+});
+
+codexTest('update refreshes the tool and editor in the existing MCP connection', async t => {
+  const fixture = isolatedHosts(t, { agy: true, reply: polished });
+  const installer = fileURLToPath(new URL('../scripts/agy-cli.mjs', import.meta.url));
+  const cli = action => {
+    const result = fixture.run(process.execPath, [installer, action]);
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout;
+  };
+  cli('setup');
+  const installedPath = join(fixture.home, '.gemini', 'config', 'plugins', 'agy-polish');
+  const editorPrompts = join(installedPath, 'scripts', 'editor-prompts.json');
+  const initial = JSON.parse(fs.readFileSync(editorPrompts, 'utf8'));
+  write(editorPrompts, JSON.stringify({ ...initial, turbo: 'Old installed editor instructions' }));
+  const toolSource = join(installedPath, 'scripts', 'mcp-runtime.mjs');
+  write(toolSource, fs.readFileSync(toolSource, 'utf8').replace('Polish one Antigravity draft', 'Old tool description'));
+  const running = await connect(fixture, { installedPath });
+  assert.equal(running.capabilities.tools.listChanged, true);
+  const list = async () => (await running.request('tools/list')).result.tools[0].description;
+  assert.match(await list(), /^Old tool description/);
+  assert.equal(toolText(await running.call()), polished);
+  assert.equal(execs(fixture).at(-1).instructions, 'Old installed editor instructions');
+
+  assert.doesNotMatch(cli('update'), /restart the agy-polish MCP server/);
+  await until(() => running.replies.some(reply => reply.method === 'notifications/tools/list_changed'),
+    'the existing client must be notified that its tools changed');
+  assert.match(await list(), /^Polish one Antigravity draft/);
+  assert.equal(toolText(await running.call()), polished);
+  assert.equal(execs(fixture).at(-1).instructions, initial.turbo);
 });
 
 codexTest('AgY sends the same stock editing instructions as the Codex role for each trigger', async t => {

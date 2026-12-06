@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { join, delimiter } from 'node:path';
 import { spawn } from 'node:child_process';
+import { createInterface } from 'node:readline';
 import { fileLoginExists } from '../plugins/agy-polish/scripts/codex-process.mjs';
 import { supportsFileSymlink, windows } from './hook_fixture.mjs';
 import { isolatedHosts, root, until, withSettings, write } from './host_fixture.mjs';
@@ -51,7 +52,7 @@ function installedForward(fixture) {
   return join(fixture.profile, 'fake-cache', '.codex-plugin', 'plugin.json');
 }
 
-hostTest('AgY configures automatic tool loading on opt-in and preserves native choices on update', t => {
+hostTest('AgY configures automatic tool loading on opt-in and preserves native choices on update', async t => {
   const box = isolatedHosts(t, { agy: true });
   const cli = (...args) => install(box, args, root, reverseInstaller);
   const hooks = join(installedReverse(box), 'hooks.json');
@@ -74,40 +75,54 @@ hostTest('AgY configures automatic tool loading on opt-in and preserves native c
     const result = box.run(join(box.env.PATH, 'agy'), ['plugin', action, 'agy-polish']);
     assert.equal(result.status, 0, result.stderr);
   };
-  const managedRequest = (args, method, params) => {
-    const result = box.run(process.execPath, args, {
-      input: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) + '\n',
-      stdio: ['pipe', 'pipe', 'pipe']
-    });
-    assert.equal(result.status, 0, result.stderr);
-    return JSON.parse(result.stdout);
+  const managedRequest = async (args, method, params) => {
+    const child = spawn(process.execPath, args, { env: box.env, cwd: box.workspace, stdio: ['pipe', 'pipe', 'inherit'] });
+    const rows = createInterface({ input: child.stdout });
+    const timeout = setTimeout(() => child.kill(), 5000);
+    try {
+      child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) + '\n');
+      const { value } = await rows[Symbol.asyncIterator]().next();
+      assert.ok(value, 'MCP server must reply before closing');
+      return JSON.parse(value);
+    } finally {
+      clearTimeout(timeout);
+      rows.close();
+      child.stdin.end();
+    }
   };
-  const managedTools = args => managedRequest(args, 'tools/list').result.tools.map(tool => tool.name);
+  const managedTools = async args => (await managedRequest(args, 'tools/list')).result.tools.map(tool => tool.name);
   const unrelated = '{"my-hook":{"enabled":true}}\n';
   write(globalHooks, unrelated);
   const initialMcp = JSON.stringify({ mcpServers: { other: foreignServer } }) + '\n';
   write(globalMcp, initialMcp);
-  cli('setup');
+  assert.doesNotMatch(cli('setup'), /restart the agy-polish MCP server/);
   assert.equal(read()[group].enabled, false);
   assert.equal(fs.readFileSync(globalMcp, 'utf8'), initialMcp);
-  assert.match(cli('doctor'), /agy-polish-mode hook is off/);
+  const doctor = cli('doctor');
+  assert.match(doctor, /installed on disk, version/);
+  assert.match(doctor, /agy-polish-mode hook is off/);
   mode('normal');
   assert.equal(read()[group].enabled, true);
   const managed = mcpServers()[server];
   assert.equal(managed.command, 'node');
   assert.equal(managed.args[0], join(installedReverse(box), 'scripts', 'mcp-server.mjs'));
   assert.deepEqual(managed.tools, { polish_reply: { eager: true } });
-  assert.deepEqual(managedTools(managed.args), ['polish_reply']);
+  assert.deepEqual(await managedTools(managed.args), ['polish_reply']);
   native('disable');
-  assert.deepEqual(managedTools(managed.args), []);
-  const disabled = managedRequest(managed.args, 'tools/call', {
+  assert.deepEqual(await managedTools(managed.args), []);
+  const disabled = await managedRequest(managed.args, 'tools/call', {
     name: 'polish_reply', arguments: { question: 'What is DNS?', draft: 'Draft.', trigger: 'auto' }
   });
   assert.equal(disabled.error?.code, -32602);
   native('enable');
-  assert.deepEqual(managedTools(managed.args), ['polish_reply']);
+  assert.deepEqual(await managedTools(managed.args), ['polish_reply']);
   const enabledMcp = fs.readFileSync(globalMcp, 'utf8');
-  cli('update');
+  fs.rmSync(join(installedReverse(box), 'scripts', 'mcp-runtime.mjs'));
+  const updated = cli('update');
+  assert.match(updated, /Updated agy-polish to /);
+  assert.match(updated, /restart the agy-polish MCP server/);
+  assert.match(updated, /Open \/mcp in the terminal/);
+  assert.doesNotMatch(cli('update'), /restart the agy-polish MCP server/);
   assert.equal(read()[group].enabled, true);
   assert.equal(fs.readFileSync(globalMcp, 'utf8'), enabledMcp);
   // A native toggle takes priority over a saved automatic mode on update and ordinary setup reruns.

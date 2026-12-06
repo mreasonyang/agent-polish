@@ -54,8 +54,11 @@ function preferences(document, legacyDefaults = false) {
   return { mode, model: editorModel, effort: effort === FOLLOW_CODEX ? null : effort ?? defaultEffort };
 }
 
-export function readSettings({ legacyDefaults = false } = {}) {
-  return preferences(readDocument(settingsPath()), legacyDefaults);
+export function readSettings({ legacyDefaults = false, includeModeConfigured = false } = {}) {
+  const document = readDocument(settingsPath());
+  const settings = preferences(document, legacyDefaults);
+  if (includeModeConfigured) settings.modeConfigured = own(document, 'mode');
+  return settings;
 }
 
 function withSettingsLock(file, action) {

@@ -111,14 +111,15 @@ async function chooseAgyModel(settings, { model, effort }, { signedIn }, lang) {
 }
 
 async function prepareAgySetup(interactive, lang) {
-  const { settings, current } = await loadAgySettings();
+  const { settings, current } = await loadAgySettings({ includeModeConfigured: true });
   const t = (zh, en) => tr(zh, en, lang);
   const patch = {};
   let mode = current.mode;
   if (interactive) {
     console.log(t(...agyDataNotice));
+    const selectedLabel = current.modeConfigured ? t('（当前）', ' (current)') : t('（默认）', ' (default)');
     const modes = Object.entries(agyModeLabels).map(([id, label]) => ({
-      id, name: t(...label) + (id === current.mode ? t('（当前）', ' (current)') : '')
+      id, name: t(...label) + (id === current.mode ? selectedLabel : '')
     }));
     mode = await chooseOption(t('在 Antigravity 中如何润色？', 'How should Antigravity replies be polished?'),
       modes, lang, process.stdin, process.stdout, current.mode);

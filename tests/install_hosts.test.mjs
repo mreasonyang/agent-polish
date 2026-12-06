@@ -467,7 +467,7 @@ test('first terminal and Finder setups preselect Manual in their own host', {
       const session = terminal(fixture, command, args);
       await session.waitFor(reverse ? /Off · turn off polishing/ : /Turn off polishing/);
       assert.match(session.display(), reverse ? /provider configured in Codex/ : /question and Codex draft to Google Gemini/);
-      assert.match(session.display(), /❯ ● Manual · polish only when asked[\s\S]*○ Auto · rewrite when useful[\s\S]*○ Turbo[\s\S]*○ (?:Off · turn off polishing|Turn off polishing)/);
+      assert.match(session.display(), /❯ ● Manual · polish only when asked \(default\)[\s\S]*○ Auto · rewrite when useful[\s\S]*○ Turbo[\s\S]*○ (?:Off · turn off polishing|Turn off polishing)/);
       assert.doesNotMatch(session.display(), /Choose a host|Configure both/i);
       assert.deepEqual(fixture.records(), []);
       assert.equal(fs.existsSync(installedForward(fixture)), false);
@@ -523,7 +523,7 @@ test('Antigravity setup remembers an explicit choice to follow local Codex confi
   assert.deepEqual(withSettings(fixture, readSettings), { mode: 'manual', model: null, effort: null });
 
   const rerun = setup();
-  await rerun.waitFor(/Off · turn off polishing/);
+  await rerun.waitFor(/❯ ● Manual · polish only when asked \(current\)[\s\S]*Off · turn off polishing/);
   rerun.write('\r');
   await rerun.waitFor(/❯ ● Follow local Codex configuration/);
   rerun.write('\r');

@@ -84,14 +84,11 @@ const routingSettings = [
 ];
 
 function withNativeProfile(cwd, options, operation) {
+  // Use the profile's state DB. A fresh DB makes Codex backfill its session history before initialize.
   return withCodexAppServer(cwd, {
     ...options,
     explicitGatewayOauth: true,
-    overrides: [
-      ...privateLogging,
-      noDiagnosticLog(cwd),
-      'sqlite_home=' + JSON.stringify(join(dirname(cwd), 'lookup-state'))
-    ]
+    overrides: [...privateLogging, noDiagnosticLog(cwd)]
   }, operation);
 }
 

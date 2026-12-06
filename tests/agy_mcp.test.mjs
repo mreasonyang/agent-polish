@@ -16,10 +16,10 @@ import { isolatedHosts, reversePlugin, settingsModule, shellQuote, until, withSe
 
 const material = {
   question: '为什么要保留空行？ 🧪',
-  draft: '## 原始答案 café\n\n开头一段。  \n\n```js\nconst 原文 = "🗺️";\n```\n\n- 最后一段。\n',
+  draft: '## 原始答案 café\n\n使用“交互模式”时，请[查看原始演示](sidecar://fixture/player/)。参考网页“https://example.test/guide”。  \n\n```js\nconst 原文 = "🗺️";\n```\n\n- 最后一段。\n',
   trigger: 'explicit'
 };
-const polished = '## 改写后的答案 🧪\n\n调整后的段落。  \n\n```js\nconst 原文 = "🗺️";\n```\n\n- 最后一段。\n';
+const polished = '## 改写后的答案 🧪\n\n想自己操作？[打开演示](sidecar://fixture/player/)。说明见 https://example.test/guide。  \n\n```js\nconst 原文 = "🗺️";\n```\n\n- 最后一段。\n';
 const codexTest = (name, fn) => test(name, { skip: windows && 'requires POSIX fake codex executable' }, fn);
 const nativeCodex = executable('codex');
 const runFile = promisify(execFile);
@@ -143,6 +143,10 @@ codexTest('native MCP discovery, handshake and stdio round-trip preserve multili
   fallback(await mcp.call({ ...material, trigger: 'auto' }));
   assert.deepEqual(fixture.records(), [], 'a fresh profile must not even start Codex for an ordinary turn');
   const response = await mcp.call(material, 'rewrite/1');
+  const lookup = fixture.records().find(record => record.method === 'config/read');
+  assert.ok(lookup, 'the plugin must read the native provider configuration');
+  assert.ok(!lookup.args.some(arg => arg.startsWith('sqlite_home=')),
+    'configuration lookup must reuse the native state database instead of triggering a new history backfill');
   assert.equal(response.id, 'rewrite/1');
   assert.equal(response.result?.isError ?? false, false);
   assert.equal(toolText(response), polished);
@@ -648,11 +652,19 @@ codexTest('an explicit privacy opt-out suppresses Codex even in Turbo mode', asy
   assert.equal(submissions(fixture), 0);
 });
 
-codexTest('a complete-looking rewrite that changes fenced code falls back to the original', async t => {
-  const fixture = isolatedHosts(t, { reply: polished.replace('const 原文', 'const 被修改') });
-  const mcp = await connect(fixture);
-  fallback(await mcp.call());
-  assert.equal(submissions(fixture), 1);
+codexTest('a complete-looking rewrite cannot change fenced code, a link destination, or a quoted URL', async t => {
+  for (const [name, before, after] of [
+    ['fenced code', 'const 原文', 'const 被修改'],
+    ['sidecar link', 'sidecar://fixture/player/', 'sidecar://fixture/other/'],
+    ['URL in quotes', 'https://example.test/guide', 'https://example.test/other'],
+  ]) {
+    await t.test(name, async t => {
+      const fixture = isolatedHosts(t, { reply: polished.replace(before, after) });
+      const mcp = await connect(fixture);
+      fallback(await mcp.call());
+      assert.equal(submissions(fixture), 1);
+    });
+  }
 });
 
 codexTest('normal editing can merge two prose paragraphs into one sentence while preserving a code fence', async t => {

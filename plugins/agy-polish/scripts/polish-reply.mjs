@@ -9,7 +9,7 @@ const outputSchema = {
   properties: {
     reply: {
       type: 'string',
-      description: 'The complete edited draft text, including unchanged sections. Copy quoted strings, URLs, link destinations, and code (including indentation and whitespace) exactly.'
+      description: 'The complete edited draft text, including unchanged sections. Keep URLs, link destinations, and code (including indentation and whitespace) exact. You may edit link labels and ordinary prose in quotation marks. Keep attributed quotations verbatim.'
     },
     complete: { type: 'boolean', enum: [true], description: 'True only when reply contains the entire result.' }
   },
@@ -104,7 +104,7 @@ function protectedLiterals(text) {
   }
   endIndentedCode();
   if (block.length) literals.push(block.join(''));
-  const inline = /(?<!\x60)(\x60+)(?!\x60)[\s\S]*?(?<!\x60)\1(?!\x60)|(?<=\]\()(?:<[^>\r\n]+>|[^\s)]+)|https?:\/\/[^\s<>\x60)"'，。]+|"[^"\r\n]+"|“[^”\r\n]+”|「[^」\r\n]+」|『[^』\r\n]+』/gu;
+  const inline = /(?<!\x60)(\x60+)(?!\x60)[\s\S]*?(?<!\x60)\1(?!\x60)|(?<=\]\()(?:<[^>\r\n]+>|[^\s)]+)|https?:\/\/[^\s<>\x60)"'“”‘’「」『』，。]+/gu;
   for (const match of prose.join('').matchAll(inline)) literals.push(match[0]);
   return literals.sort();
 }

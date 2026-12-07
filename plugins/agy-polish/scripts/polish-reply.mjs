@@ -19,7 +19,8 @@ export const polishInputSchema = {
     draft: { type: 'string', description: 'Complete draft exactly as written, including code and whitespace.' },
     trigger: { type: 'string', enum: ['auto', 'explicit'] },
     rewrite_request: { type: 'string', description: 'Optional editing directions explicitly supplied by the user.' },
-    selection: { type: 'string', minLength: 1, description: 'Optional exact, uniquely occurring passage to edit within the draft.' }
+    selection: { type: 'string', minLength: 1, description: 'Optional exact, uniquely occurring passage to edit within the draft.' },
+    body_only: { type: 'boolean', description: 'Set to true if the user requests only the rewritten body or an exact format.' }
   }
 };
 
@@ -28,6 +29,7 @@ export function validInput(input) {
     Object.keys(input).every((key) => Object.hasOwn(polishInputSchema.properties, key)) &&
     polishInputSchema.required.every((key) => Object.hasOwn(input, key)) &&
     typeof input.question === 'string' && typeof input.draft === 'string' &&
+    (input.body_only === undefined || typeof input.body_only === 'boolean') &&
     polishInputSchema.properties.trigger.enum.includes(input.trigger) &&
     (input.rewrite_request === undefined ||
       (input.trigger === 'explicit' && typeof input.rewrite_request === 'string' && !!input.rewrite_request.trim())) &&

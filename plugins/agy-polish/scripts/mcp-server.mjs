@@ -22,6 +22,7 @@ const active = new Map();
 const lines = createInterface({ input: process.stdin, crlfDelay: Infinity });
 let stopping = false;
 let initialized = false;
+let desktop = false;
 
 function write(frame) {
   if (!stopping) process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...frame }) + '\n');
@@ -34,6 +35,8 @@ function fail(id, code, message) {
 async function initialize(id, params) {
   try {
     const { name, version } = await readInstalled(() => JSON.parse(readFileSync(manifestFile, 'utf8')));
+    // Antigravity App advertises MCP Apps support; the CLI and ACP do not.
+    desktop = Object.hasOwn(params?.capabilities?.extensions ?? {}, 'io.modelcontextprotocol/ui');
     write({ id, result: {
       protocolVersion: versions.includes(params?.protocolVersion) ? params.protocolVersion : versions[0],
       capabilities: { tools: { listChanged: true } },
@@ -54,7 +57,7 @@ async function call(id, method, params) {
     await readInstalled(() => new Promise(loaded => {
       signal.throwIfAborted();
       const worker = new Worker(runtimeFile, {
-        workerData: { method, params, args: process.argv.slice(2) }, stdout: true, stderr: true
+        workerData: { method, params, args: process.argv.slice(2), desktop }, stdout: true, stderr: true
       });
       worker.stdout.resume();
       worker.stderr.resume();

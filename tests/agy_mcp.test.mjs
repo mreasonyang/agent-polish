@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { executable } from '../plugins/codex-polish/hooks/platform.mjs';
 import { readBundledEditorPrompt } from '../plugins/codex-polish/hooks/editor_prompt.mjs';
 import { nativeConfig } from '../scripts/install.mjs';
+import { withOriginal } from '../plugins/agy-polish/scripts/reply-display.mjs';
 import { windows } from './hook_fixture.mjs';
 import { isolatedHosts, reversePlugin, settingsModule, shellQuote, until, withSettings, write } from './host_fixture.mjs';
 
@@ -38,7 +39,7 @@ function alive(pid) {
   catch (error) { if (error.code === 'ESRCH') return false; throw error; }
 }
 
-async function connect(fixture, { requestTimeout = 5000, installedPath } = {}) {
+async function connect(fixture, { requestTimeout = 5000, installedPath, capabilities = {} } = {}) {
   const staged = installedPath ?? join(fixture.base, '已安装 plugin');
   if (!installedPath) fs.cpSync(reversePlugin, staged, { recursive: true });
   const config = JSON.parse(fs.readFileSync(join(staged, 'mcp_config.json'), 'utf8'));
@@ -99,7 +100,7 @@ async function connect(fixture, { requestTimeout = 5000, installedPath } = {}) {
     }
   }
   const { result, error } = await request('initialize', {
-    protocolVersion: '2025-11-25', clientInfo: { name: 'agy-polish-test', version: '1.0.0' }, capabilities: {}
+    protocolVersion: '2025-11-25', clientInfo: { name: 'agy-polish-test', version: '1.0.0' }, capabilities
   });
   assert.equal(error, undefined);
   assert.equal(result.protocolVersion, '2025-11-25');
@@ -188,6 +189,7 @@ codexTest('MCP rejects fields outside the published tool schema without invoking
   assert.equal(inputSchema.additionalProperties, false);
   for (const invalid of [
     { ...material, unexpected_field: true },
+    { ...material, body_only: 'true' },
     { ...material, trigger: 'auto', rewrite_request: '说人话' },
     { ...material, trigger: 'auto', selection: material.draft },
   ]) {
@@ -195,6 +197,37 @@ codexTest('MCP rejects fields outside the published tool schema without invoking
     assert.equal(response.error?.code, -32602);
   }
   assert.deepEqual(fixture.records(), [], 'invalid arguments must not start Codex');
+});
+
+codexTest('Antigravity App can expand the pre-rewrite text at the end of the reply', async t => {
+  const fixture = isolatedHosts(t, { reply: polished });
+  const mcp = await connect(fixture, { capabilities: { extensions: { 'io.modelcontextprotocol/ui': {} } } });
+  const comparison = polished + '\n\n<details><summary>查看改写前的原文</summary>\n\n' + material.draft + '\n\n</details>';
+  assert.equal(toolText(await mcp.call(material)), comparison);
+  assert.equal(toolText(await mcp.call({ ...material, body_only: true })), polished);
+  assert.deepEqual(JSON.parse(execs(fixture).at(-1).prompt), { question: material.question, draft: material.draft });
+  const previous = polished.replace('## 改写后的答案', '## 上一次改写') + comparison.slice(polished.length);
+  const second = toolText(await mcp.call({ ...material, draft: previous, rewrite_request: '说人话' }));
+  const previousBody = polished.replace('## 改写后的答案', '## 上一次改写');
+  assert.equal(JSON.parse(execs(fixture).at(-1).prompt).draft, previousBody);
+  assert.equal(second, comparison.replace(material.draft, previousBody));
+
+  setMode(fixture, 'turbo');
+  const draft = 'Draft contains <details> and </details> with A & B.';
+  assert.equal(toolText(await mcp.call({ question: 'How does this work?', draft, trigger: 'auto' })), polished +
+    '\n\n<details><summary>View text before the rewrite</summary>\n\n' +
+    '<pre><code>Draft contains &lt;details&gt; and &lt;/details&gt; with A &amp; B.</code></pre>\n\n</details>');
+  const unchanged = await mcp.call({ ...material, draft: polished });
+  assert.equal(toolText(unchanged), polished);
+  assert.equal(unchanged.result.content[1].text, 'Codex returned the original draft.');
+});
+
+test('an unfinished Markdown fence cannot consume the desktop disclosure', () => {
+  const draft = '```js\nA & B';
+  const text = '~~~~text\nMore readable';
+  assert.equal(withOriginal(text, { question: 'Rewrite this.', draft }),
+    text + '\n~~~~\n\n<details><summary>View text before the rewrite</summary>\n\n' +
+    '<pre><code>```js\nA &amp; B</code></pre>\n\n</details>');
 });
 
 codexTest('update refreshes the tool and editor in the existing MCP connection', async t => {

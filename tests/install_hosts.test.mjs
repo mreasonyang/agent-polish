@@ -117,7 +117,7 @@ hostTest('AgY configures automatic tool loading on opt-in and preserves native c
   native('enable');
   assert.deepEqual(await managedTools(managed.args), ['polish_reply']);
   const enabledMcp = fs.readFileSync(globalMcp, 'utf8');
-  fs.rmSync(join(installedReverse(box), 'scripts', 'mcp-runtime.mjs'));
+  fs.appendFileSync(join(installedReverse(box), 'scripts', 'mcp-server.mjs'), '\n// Previous MCP bootstrap\n');
   const updated = cli('update');
   assert.match(updated, /Updated agy-polish to /);
   assert.match(updated, /restart the agy-polish MCP server/);

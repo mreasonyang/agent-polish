@@ -33,6 +33,15 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const channel = npmChannel(root, agyPackage, 'plugins/agy-polish/plugin.json');
 const agySetupCommand = `${windows ? 'npx.cmd' : 'npx'} ${agyPackage}@${channel} setup`;
 
+function changedMcpBootstrap(installed, incoming) {
+  const entry = join('scripts', 'mcp-server.mjs');
+  try {
+    return !fs.readFileSync(join(installed, entry)).equals(fs.readFileSync(join(incoming, entry)));
+  } catch {
+    return true;
+  }
+}
+
 function agyEffortLabel(effort, lang) {
   const labels = { ...thinkingLabels, minimal: ['最低', 'Minimal'], max: ['最高', 'Maximum'] };
   return Object.hasOwn(labels, effort) ? tr(...labels[effort], lang) : effort;
@@ -219,7 +228,7 @@ async function runAgyHost(action, plan, installDependency, lang, hook) {
         'This package is older than the installed agy-polish. Use a newer package.');
     }
     const previousHook = hook === undefined && before && !plan?.patch.mode ? savedModeHook(before.path) : undefined;
-    const needsMcpRestart = before?.enabled && !fs.existsSync(join(before.path, 'scripts', 'mcp-runtime.mjs'));
+    const needsMcpRestart = before?.enabled && changedMcpBootstrap(before.path, path);
     const auto = hook !== 'off' && (hook === 'on' || previousHook !== false) &&
       automaticMode(plan?.mode ?? (await loadAgySettings()).current.mode);
     const hookEnabled = hook === undefined
@@ -247,8 +256,8 @@ async function runAgyHost(action, plan, installDependency, lang, hook) {
       'The plugin is still disabled. You can enable it in Antigravity plugin settings.'));
     if (needsMcpRestart) {
       console.log(t(
-        '这次升级后，已打开的 Antigravity 会话需重启 agy-polish MCP 服务一次。终端打开 /mcp，桌面打开「自定义 → 已安装 → MCP Servers」，选择 agy-polish 的 Restart。此后的更新会在下一次润色时生效。',
-        'For this upgrade, restart the agy-polish MCP server once in open sessions. Open /mcp in the terminal or Customizations → Installed → MCP Servers in the app, then select Restart for agy-polish. Future updates take effect on the next polish request.'));
+        '这次升级更新了 MCP 入口。已打开的 Antigravity 会话需重启 agy-polish MCP 服务一次。终端打开 /mcp，桌面打开「自定义 → 已安装 → MCP Servers」，选择 agy-polish 的 Restart。',
+        'For this upgrade, restart the agy-polish MCP server once in open sessions. Open /mcp in the terminal or Customizations → Installed → MCP Servers in the app, then select Restart for agy-polish.'));
     }
     return entry;
   });

@@ -16,7 +16,7 @@ Setup puts **Manual · polish only when asked** first and selects it for new pro
 
 Start a new `agy` chat and try `/polish Rewrite the previous reply in two sentences.` If Antigravity asks for permission, allow the `polish_reply` tool.
 
-In a terminal, Auto and Turbo show the original draft before automatic polishing, then display the rewrite if it changes. If you decline the tool request, the original draft is already visible.
+In the Antigravity App (2.34 or newer), select **View text before the rewrite** below the polished reply to expand the original. In a terminal, Auto and Turbo show the original draft before automatic polishing, then display the rewrite if it changes. If you decline the tool request, the original draft is already visible.
 
 For a full reply rewrite, your Codex provider receives the current draft, its question and your editing directions. For a selected passage, it receives just that passage and the relevant directions.
 
@@ -28,7 +28,7 @@ npx @kyun.si/agy-polish@beta update
 npx @kyun.si/agy-polish@beta uninstall
 ```
 
-Updates keep your polishing settings and take effect on the next polish request. If the installer asks for a one-time restart when upgrading from an older version, open `/mcp` in the terminal or **Customizations → Installed → MCP Servers** in the app and choose **Restart** for agy-polish. [Antigravity MCP guide](https://antigravity.google/docs/mcp/)
+Updates keep your polishing settings. Changes to the polishing logic take effect on the next request. If the installer asks for a one-time restart after changing the MCP entry point, open `/mcp` in the terminal or **Customizations → Installed → MCP Servers** in the app and choose **Restart** for agy-polish. [Antigravity MCP guide](https://antigravity.google/docs/mcp/)
 
 Use `update --hook on` or `update --hook off` to change just the mode hook. Start a new chat after changing it. Uninstall removes the plugin and its polishing settings. The next installation starts in Manual.
 

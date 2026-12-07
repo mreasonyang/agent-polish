@@ -180,10 +180,13 @@ async function runAgyHost(action, plan, installDependency, lang, hook) {
   const settingsHelp = t('可在 Antigravity 对话中输入 /polish-settings 调整模式、模型和思考等级。',
     'Use /polish-settings in Antigravity to change the mode, model, or reasoning effort.');
   const off = t('Antigravity 回复润色已关闭。', 'Antigravity reply polishing is off.');
-  const save = async () => {
-    if (!plan || !Object.keys(plan.patch).length) return;
-    try { await plan.settings.writeSettings(plan.patch); }
-    catch { throw fail('无法保存 agy-polish 设置。请检查设置目录的写入权限。', 'Could not save agy-polish settings. Check write access to the settings directory.'); }
+  const save = async operation => {
+    if (!plan || !Object.keys(plan.patch).length) return operation?.();
+    try { return await plan.settings.writeSettings(plan.patch, { operation }); }
+    catch (error) {
+      if (error instanceof AgyInstallError) throw error;
+      throw fail('无法保存 agy-polish 设置。请检查设置目录的写入权限。', 'Could not save agy-polish settings. Check write access to the settings directory.');
+    }
   };
 
   const agy = agyExecutable();
@@ -213,7 +216,7 @@ async function runAgyHost(action, plan, installDependency, lang, hook) {
       // Complete the config write before native AgY replaces or removes the plugin.
       try { undo = prepareEagerPolishTool(pluginRoot, enabled)?.(); }
       catch { throw mcpError(); }
-      try { await operation(); }
+      try { return await operation(); }
       catch (error) {
         try { undo?.(); }
         catch { throw mcpError(); }
@@ -221,8 +224,10 @@ async function runAgyHost(action, plan, installDependency, lang, hook) {
       }
     }
     if (action === 'uninstall') {
-      await changeWithMcp(false, () => { if (before) changeAgyPlugin('uninstall'); });
-      if (installedAgy()) throw fail('agy 仍显示插件已安装，请再试一次卸载。', 'agy still lists the plugin as installed. Run uninstall again.');
+      await changeWithMcp(false, () => {
+        if (before) changeAgyPlugin('uninstall');
+        if (installedAgy()) throw fail('agy 仍显示插件已安装，请再试一次卸载。', 'agy still lists the plugin as installed. Run uninstall again.');
+      });
       try { await removeSettings(); }
       catch {
         throw fail('插件已移除，但无法删除 agy-polish 设置。请检查设置目录的权限后重试。',
@@ -248,21 +253,19 @@ async function runAgyHost(action, plan, installDependency, lang, hook) {
     const hookEnabled = hook === undefined
       ? previousHook ?? auto
       : hook === 'on';
-    await changeWithMcp(hookEnabled && auto, async () => {
-      // Persist a fresh install's selected mode before AgY can load the plugin.
-      if (!before) await save();
+    const entry = await save(() => changeWithMcp(hookEnabled && auto, () => {
       installAgyPlugin(path, hookEnabled);
-    });
-    let entry = installedAgy();
-    if (before?.enabled === false && entry?.enabled === true) {
-      changeAgyPlugin('disable');
-      entry = installedAgy();
-    }
-    if (!entry || entry.version !== version || (before && entry.enabled !== before.enabled)) {
-      throw fail('agy 没有确认插件版本和启用状态，请在 Antigravity 中检查。',
-        'agy did not confirm the plugin version and enabled state. Check the installation in Antigravity.');
-    }
-    if (before) await save();
+      let verified = installedAgy();
+      if (before?.enabled === false && verified?.enabled === true) {
+        changeAgyPlugin('disable');
+        verified = installedAgy();
+      }
+      if (!verified || verified.version !== version || (before && verified.enabled !== before.enabled)) {
+        throw fail('agy 没有确认插件版本和启用状态，请在 Antigravity 中检查。',
+          'agy did not confirm the plugin version and enabled state. Check the installation in Antigravity.');
+      }
+      return verified;
+    }));
     console.log(action === 'update'
       ? t('agy-polish 已更新到 ', 'Updated agy-polish to ') + version
       : t('agy-polish 已安装，版本 ', 'agy-polish is installed, version ') + version);

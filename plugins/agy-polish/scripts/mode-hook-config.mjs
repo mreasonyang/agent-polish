@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { accessSync, chmodSync, constants, lstatSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative } from 'node:path';
@@ -17,11 +18,19 @@ function readJson(path, allowEmpty = false) {
   return { data, mode: entry.mode & 0o777 };
 }
 
-function writeJson(path, data, mode) {
+function writeJson(path, data, mode, preserveMetadata = false) {
   const temp = join(dirname(path), '.agy-polish-' + randomUUID() + '.tmp');
   try {
-    writeFileSync(temp, JSON.stringify(data, null, 2) + '\n', { flag: 'wx', mode });
-    chmodSync(temp, mode);
+    const json = JSON.stringify(data, null, 2) + '\n';
+    if (preserveMetadata && process.platform === 'darwin' && lstatSync(path, { throwIfNoEntry: false })) {
+      // Node's copyFile drops macOS ACLs. Preserve them on the replacement, including on rollback.
+      accessSync(path, constants.W_OK);
+      execFileSync('/bin/cp', ['-p', path, temp], { stdio: 'ignore' });
+      writeFileSync(temp, json);
+    } else {
+      writeFileSync(temp, json, { flag: 'wx', mode });
+      chmodSync(temp, mode);
+    }
     renameSync(temp, path);
   } finally {
     rmSync(temp, { force: true });
@@ -113,7 +122,7 @@ export function prepareEagerPolishTool(root, enabled) {
   data.mcpServers = servers;
   accessSync(dirname(file), constants.W_OK);
   return () => {
-    writeJson(file, data, mode);
+    writeJson(file, data, mode, true);
     return () => {
       if (!lstatSync(file, { throwIfNoEntry: false })) return;
       const current = readJson(file, true);
@@ -125,7 +134,7 @@ export function prepareEagerPolishTool(root, enabled) {
       else entries[server] = existing;
       if (!hadServers && !Object.keys(entries).length) delete current.data.mcpServers;
       if (!existed && !Object.keys(current.data).length) rmSync(file);
-      else writeJson(file, current.data, current.mode);
+      else writeJson(file, current.data, current.mode, true);
     };
   };
 }

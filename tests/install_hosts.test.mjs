@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { join, delimiter } from 'node:path';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { fileLoginExists } from '../plugins/agy-polish/scripts/codex-process.mjs';
 import { supportsFileSymlink, windows } from './hook_fixture.mjs';
@@ -468,13 +468,49 @@ sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:], master_read=read_mast
       if (pattern.test(display().slice(since))) return true;
       assert.ok(!result, `Installer exited before displaying ${pattern}:\n${display()}`);
     }, display),
-    async finish() {
+    async finish(expected = 0) {
       await until(() => result, display);
       assert.ifError(result.error);
-      assert.equal(result.code, 0, display());
+      assert.equal(result.code, expected, display());
     }
   };
 }
+
+test('failed Antigravity setup leaves the plugin and custom MCP entry intact when settings are locked', {
+  skip: (process.platform !== 'darwin' || !fs.existsSync(python)) && 'requires a macOS pseudo-terminal and file immutability flags'
+}, async t => {
+  const fixture = isolatedHosts(t, { agy: true });
+  withSettings(fixture, writeSettings, [JSON.stringify({ mode: 'turbo' })]);
+  install(fixture, ['setup'], root, reverseInstaller);
+  const profile = join(fixture.home, '.gemini', 'config');
+  const config = join(profile, 'mcp_config.json');
+  const data = JSON.parse(fs.readFileSync(config, 'utf8'));
+  data.mcpServers['agy-polish_agy-polish'].timeoutSeconds = 90;
+  const originalConfig = JSON.stringify(data);
+  write(config, originalConfig);
+  const settings = join(fixture.reverseSettings, 'settings.json');
+  const originalSettings = fs.readFileSync(settings, 'utf8');
+  const plugin = installedReverse(fixture);
+  const originalInode = fs.statSync(plugin).ino;
+  const hook = join(plugin, 'hooks.json');
+  const originalHook = fs.readFileSync(hook, 'utf8');
+  execFileSync('/usr/bin/chflags', ['uchg', settings]);
+  try {
+    const session = terminal(fixture, process.execPath, [join(root, reverseInstaller), 'setup']);
+    await session.waitFor(/Off · turn off polishing/);
+    session.write('\x1b[A\x1b[A\r');
+    await session.waitFor(/Follow local Codex configuration/);
+    session.write('\r');
+    await session.finish(1);
+    assert.match(session.display(), /Could not save agy-polish settings/);
+    assert.equal(fs.statSync(plugin).ino, originalInode);
+    assert.equal(fs.readFileSync(settings, 'utf8'), originalSettings);
+    assert.equal(fs.readFileSync(hook, 'utf8'), originalHook);
+    assert.equal(fs.readFileSync(config, 'utf8'), originalConfig);
+  } finally {
+    execFileSync('/usr/bin/chflags', ['nouchg', settings]);
+  }
+});
 
 test('first terminal and Finder setups preselect Manual in their own host', {
   skip: (windows || !fs.existsSync(python)) && 'requires POSIX Python 3 for a pseudo-terminal'

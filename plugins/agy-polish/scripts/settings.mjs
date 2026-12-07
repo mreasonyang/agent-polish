@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
-  existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync
+  existsSync, linkSync, lstatSync, mkdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync
 } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { withWorkspace } from './codex-process.mjs';
@@ -82,7 +82,27 @@ function replaceSettings(source, destination) {
   }
 }
 
-export async function writeSettings(patch, hookRoot, profileInstall = false) {
+async function saveBeforeOperation(stage, file, operation) {
+  const original = lstatSync(file, { throwIfNoEntry: false });
+  const backup = stage + '.previous';
+  try {
+    // Keep the exact previous file and its metadata until native installation succeeds.
+    if (original?.isSymbolicLink()) symlinkSync(readlinkSync(file), backup);
+    else if (original) linkSync(file, backup);
+    replaceSettings(stage, file);
+    try {
+      return await operation();
+    } catch (error) {
+      if (original) replaceSettings(backup, file);
+      else rmSync(file);
+      throw error;
+    }
+  } finally {
+    rmSync(backup, { force: true });
+  }
+}
+
+export async function writeSettings(patch, { hookRoot, profileInstall = false, operation } = {}) {
   if (patch === null || typeof patch !== 'object' || Array.isArray(patch)) {
     throw new Error('Invalid polishing settings patch');
   }
@@ -94,7 +114,7 @@ export async function writeSettings(patch, hookRoot, profileInstall = false) {
   if (!keys.length) return readSettings();
 
   const file = settingsPath();
-  return withSettingsLock(file, writer => {
+  return withSettingsLock(file, async writer => {
     // Store the choice itself so changing only the model can use that model's default effort.
     const current = readDocument(file);
     const document = { ...EMPTY_SETTINGS, ...current, ...patch };
@@ -102,6 +122,7 @@ export async function writeSettings(patch, hookRoot, profileInstall = false) {
     const stage = join(writer, randomUUID() + '.tmp');
     try {
       writeFileSync(stage, JSON.stringify(document, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
+      if (operation) return await saveBeforeOperation(stage, file, operation);
       const auto = automaticMode(settings.mode);
       const updateEager = profileInstall ? prepareEagerPolishTool(hookRoot, auto) : undefined;
       const undoEager = updateEager?.();
@@ -130,7 +151,7 @@ export async function writeSettings(patch, hookRoot, profileInstall = false) {
 function setFromChat(patch) {
   const install = patch.mode && nativeInstallation(dirname(import.meta.dirname));
   if (!install) return writeSettings(patch);
-  return withLock(install.profile, () => writeSettings(patch, install.root, install.global));
+  return withLock(install.profile, () => writeSettings(patch, { hookRoot: install.root, profileInstall: install.global }));
 }
 
 export async function listModels({ signal, timeout = 20_000 } = {}) {

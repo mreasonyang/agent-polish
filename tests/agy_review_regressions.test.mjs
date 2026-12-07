@@ -195,18 +195,30 @@ suite('failed native installation restores the managed entry without replacing u
   fs.renameSync(agy, original);
   write(agy, '#!/bin/sh\nif [ "$1" = plugin ] && [ "$2" = install ]; then exit 1; fi\nexec ' + shellQuote(original) + ' "$@"\n');
   fs.chmodSync(agy, 0o755);
-  const config = join(box.profile, 'mcp_config.json');
+  let config = join(box.profile, 'mcp_config.json');
+  if (process.platform === 'darwin') {
+    const target = join(box.base, 'external-mcp.json');
+    fs.renameSync(config, target);
+    fs.symlinkSync(target, config);
+    config = target;
+  }
   const originalConfig = read(config);
   originalConfig.mcpServers[managedName].timeoutSeconds = 90;
   originalConfig.mcpServers.other = { command: 'unrelated-server' };
   write(config, JSON.stringify(originalConfig));
   fs.chmodSync(config, 0o640);
+  const acl = () => execFileSync('/bin/ls', ['-le', config], { encoding: 'utf8' });
+  if (process.platform === 'darwin') {
+    execFileSync('/bin/chmod', ['+a', 'user:nobody deny read', config]);
+    assert.match(acl(), /user:nobody deny read/);
+  }
   const oldHook = read(join(box.install, 'hooks.json'));
   const failed = box.runResult(process.execPath, [join(root, 'scripts/agy-cli.mjs'), 'update', '--hook', 'off']);
   assert.equal(failed.status, 1, failed.stdout);
   assert.match(failed.stderr, /agy plugin install failed/);
   assert.deepEqual(read(config), originalConfig);
   assert.equal(fs.statSync(config).mode & 0o777, 0o640);
+  if (process.platform === 'darwin') assert.match(acl(), /user:nobody deny read/);
   assert.deepEqual(read(join(box.install, 'hooks.json')), oldHook);
 });
 

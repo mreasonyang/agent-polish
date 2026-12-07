@@ -59,7 +59,7 @@ async function linkFileAuth(sourceHome, editorHome) {
 
 function completedReply(text) {
   const { reply, complete } = JSON.parse(text);
-  if (complete === true && typeof reply === 'string' && reply.trim()) return reply;
+  if (complete === true && typeof reply === 'string') return reply;
   throw new Error('Codex did not return a complete edit');
 }
 

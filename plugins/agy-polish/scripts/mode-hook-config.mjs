@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { chmodSync, lstatSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { accessSync, chmodSync, constants, lstatSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { basename, dirname, isAbsolute, join, relative } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
 const group = 'agy-polish-mode';
 const server = 'agy-polish_agy-polish';
-const managedFlag = '--agy-polish-eager';
+export const managedFlag = '--agy-polish-eager';
 export const automaticMode = mode => mode === 'normal' || mode === 'turbo';
 
 function readJson(path, allowEmpty = false) {
@@ -50,46 +50,82 @@ export function setModeHook(root, enabled) {
   return previous;
 }
 
-// AgY 1.5.21 applies eager tool preferences from the profile MCP configuration.
-// Use the bundled server's exact name so the existing per-tool permission still applies.
-export function setEagerPolishTool(root, enabled) {
-  const profile = dirname(dirname(root));
+function mcpConfigPath(profile) {
   const file = join(profile, 'mcp_config.json');
+  const entry = lstatSync(file, { throwIfNoEntry: false });
+  if (!entry) return file;
+  const target = entry.isSymbolicLink() ? realpathSync.native(file) : file;
+  if (!lstatSync(target).isFile()) {
+    throw new Error('Expected a regular Antigravity MCP configuration file');
+  }
+  return target;
+}
+
+// Compare the existing ancestors as well: uninstall may already have removed the executable.
+function canonicalPath(path) {
+  try { return realpathSync.native(path); }
+  catch (error) {
+    if (error.code !== 'ENOENT' || dirname(path) === path) throw error;
+    return join(canonicalPath(dirname(path)), basename(path));
+  }
+}
+
+function ownsServer(entry, script) {
+  const args = entry?.args;
+  if (entry?.command !== 'node' || !Array.isArray(args) || args.length !== 2 ||
+      args[1] !== managedFlag || typeof args[0] !== 'string' || !isAbsolute(args[0])) return false;
+  try { return relative(canonicalPath(args[0]), canonicalPath(script)) === ''; }
+  catch { return false; }
+}
+
+// Use the bundled server's exact name so the existing per-tool permission still applies.
+export function prepareEagerPolishTool(root, enabled) {
+  const profile = dirname(dirname(root));
+  const file = mcpConfigPath(profile);
   let data, mode;
+  let existed = true;
   try {
     // Antigravity can create this file with no initial contents.
     ({ data, mode } = readJson(file, true));
   } catch (error) {
     if (!enabled) return;
     if (error.code !== 'ENOENT') throw error;
+    existed = false;
     data = {};
     mode = 0o600;
   }
-  const servers = Object.hasOwn(data, 'mcpServers') ? data.mcpServers : {};
+  const hadServers = Object.hasOwn(data, 'mcpServers');
+  const servers = hadServers ? data.mcpServers : {};
   if (!servers || typeof servers !== 'object' || Array.isArray(servers)) {
     if (!enabled) return;
     throw new Error('Invalid Antigravity MCP servers');
   }
   const args = [join(root, 'scripts', 'mcp-server.mjs'), managedFlag];
   const existing = servers[server];
-  const managed = existing?.command === 'node' && isDeepStrictEqual(existing.args, args);
+  const next = enabled ? { command: 'node', args, tools: { polish_reply: { eager: true } } } : undefined;
   if (enabled) {
     if (Object.hasOwn(servers, server)) return;
-    servers[server] = { command: 'node', args, tools: { polish_reply: { eager: true } } };
+    servers[server] = next;
   } else {
-    if (!managed) return;
+    if (!ownsServer(existing, args[0])) return;
     delete servers[server];
   }
   data.mcpServers = servers;
-  writeJson(file, data, mode);
-}
-
-export function eagerPolishAvailable(root, argv) {
-  if (!argv.includes(managedFlag)) return true;
-  try {
-    const { data } = readJson(join(dirname(dirname(root)), 'config.json'));
-    return data.plugins?.['agy-polish']?.enabled === true && savedModeHook(root) === true;
-  } catch {
-    return false;
-  }
+  accessSync(dirname(file), constants.W_OK);
+  return () => {
+    writeJson(file, data, mode);
+    return () => {
+      if (!lstatSync(file, { throwIfNoEntry: false })) return;
+      const current = readJson(file, true);
+      const entries = current.data.mcpServers;
+      // Retain unrelated servers and honor any concurrent edit to this entry.
+      if (!entries || typeof entries !== 'object' || Array.isArray(entries) ||
+          !isDeepStrictEqual(entries[server], next)) return;
+      if (enabled) delete entries[server];
+      else entries[server] = existing;
+      if (!hadServers && !Object.keys(entries).length) delete current.data.mcpServers;
+      if (!existed && !Object.keys(current.data).length) rmSync(file);
+      else writeJson(file, current.data, current.mode);
+    };
+  };
 }

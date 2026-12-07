@@ -12,7 +12,8 @@ import { fileURLToPath } from 'node:url';
 import { executable } from '../plugins/codex-polish/hooks/platform.mjs';
 import { readBundledEditorPrompt } from '../plugins/codex-polish/hooks/editor_prompt.mjs';
 import { nativeConfig } from '../scripts/install.mjs';
-import { withOriginal } from '../plugins/agy-polish/scripts/reply-display.mjs';
+import { visibleReply, withOriginal } from '../plugins/agy-polish/scripts/reply-display.mjs';
+import MarkdownIt from '../plugins/agy-polish/vendor/markdown-it-15.0.3.cjs';
 import { windows } from './hook_fixture.mjs';
 import { isolatedHosts, reversePlugin, settingsModule, shellQuote, until, withSettings, write } from './host_fixture.mjs';
 
@@ -52,7 +53,7 @@ async function connect(fixture, { requestTimeout = 5000, installedPath, capabili
   // The PATH only contains fixture programs. On Windows use this Node process's executable.
   const command = expand(server.command) === 'node' ? process.execPath : expand(server.command);
   const child = spawn(command, (server.args ?? []).map(expand), {
-    env, cwd: server.cwd ? expand(server.cwd) : fixture.workspace, stdio: ['pipe', 'pipe', 'pipe']
+    env, cwd: server.cwd ? expand(server.cwd) : (installedPath ?? fixture.workspace), stdio: ['pipe', 'pipe', 'pipe']
   });
   const pending = new Map(), replies = [];
   let stderr = '', fault, invalidOutput;
@@ -202,20 +203,26 @@ codexTest('MCP rejects fields outside the published tool schema without invoking
 codexTest('Antigravity App can expand the pre-rewrite text at the end of the reply', async t => {
   const fixture = isolatedHosts(t, { reply: polished });
   const mcp = await connect(fixture, { capabilities: { extensions: { 'io.modelcontextprotocol/ui': {} } } });
-  const comparison = polished + '\n\n<details><summary>查看改写前的原文</summary>\n\n' + material.draft + '\n\n</details>';
+  const comparison = polished + '\n\n<details data-agy-polish="original"><summary>查看改写前的原文</summary>\n\n' + material.draft + '\n\n</details>';
   assert.equal(toolText(await mcp.call(material)), comparison);
   assert.equal(toolText(await mcp.call({ ...material, body_only: true })), polished);
   assert.deepEqual(JSON.parse(execs(fixture).at(-1).prompt), { question: material.question, draft: material.draft });
   const previous = polished.replace('## 改写后的答案', '## 上一次改写') + comparison.slice(polished.length);
-  const second = toolText(await mcp.call({ ...material, draft: previous, rewrite_request: '说人话' }));
+  const second = toolText(await mcp.call({ ...material, draft: previous, previous_polished_reply: true, rewrite_request: '说人话' }));
   const previousBody = polished.replace('## 改写后的答案', '## 上一次改写');
   assert.equal(JSON.parse(execs(fixture).at(-1).prompt).draft, previousBody);
   assert.equal(second, comparison.replace(material.draft, previousBody));
 
+  const userSection = 'Header\n\n<details><summary>View text before the rewrite</summary>\n\n' +
+    'Edit only this part.\n\n</details>\n  ';
+  const selected = await mcp.call({ ...material, draft: userSection, selection: 'Edit only this part.', body_only: true });
+  assert.equal(toolText(selected), userSection.replace('Edit only this part.', polished));
+  assert.deepEqual(JSON.parse(execs(fixture).at(-1).prompt), { draft: 'Edit only this part.' });
+
   setMode(fixture, 'turbo');
   const draft = 'Draft contains <details> and </details> with A & B.';
   assert.equal(toolText(await mcp.call({ question: 'How does this work?', draft, trigger: 'auto' })), polished +
-    '\n\n<details><summary>View text before the rewrite</summary>\n\n' +
+    '\n\n<details data-agy-polish="original"><summary>View text before the rewrite</summary>\n\n' +
     '<pre><code>Draft contains &lt;details&gt; and &lt;/details&gt; with A &amp; B.</code></pre>\n\n</details>');
   const unchanged = await mcp.call({ ...material, draft: polished });
   assert.equal(toolText(unchanged), polished);
@@ -225,12 +232,41 @@ codexTest('Antigravity App can expand the pre-rewrite text at the end of the rep
 test('an unfinished Markdown fence cannot consume the desktop disclosure', () => {
   const draft = '```js\nA & B';
   const text = '~~~~text\nMore readable';
-  assert.equal(withOriginal(text, { question: 'Rewrite this.', draft }),
-    text + '\n~~~~\n\n<details><summary>View text before the rewrite</summary>\n\n' +
+  const display = withOriginal(text, { question: 'Rewrite this.', draft });
+  assert.equal(display,
+    text + '\n~~~~\n\n<details data-agy-polish="closed-fence"><summary>View text before the rewrite</summary>\n\n' +
     '<pre><code>```js\nA &amp; B</code></pre>\n\n</details>');
+  assert.equal(visibleReply(display), text);
+  for (const body of [
+    '- ```js\n  f()\n  ```', '1. item\r\n\r\n   ~~~\r\n   f()\r\n   ~~~',
+    '> ```js\n> f()', '- item\n  ~~~sh\n  echo test',
+    '    ```\n    indented code', '<!--\n~~~\n-->', '<pre>\n```\n</pre>',
+  ]) {
+    const comparison = withOriginal(body, { question: 'Rewrite this.', draft: 'Source' });
+    assert.equal(comparison.slice(0, comparison.indexOf('\n\n<details')), body);
+    assert.equal(visibleReply(comparison), body);
+  }
 });
 
-codexTest('update refreshes the tool and editor in the existing MCP connection', async t => {
+test('desktop Markdown keeps reference destinations scoped to the draft that defines them', () => {
+  const md = MarkdownIt('commonmark', { html: true });
+  const body = '[Read][Doc]\n\n[doc]: https://example.test/new';
+  const draft = '[Read][DOC] and [doc][]\n\n[Doc]: https://example.test/old';
+  const comparison = withOriginal(body, { question: 'Rewrite.', draft });
+  const [before, inside] = md.render(comparison).split('<details');
+  assert.match(before, /href="https:\/\/example.test\/new"/);
+  assert.deepEqual([...inside.matchAll(/href="([^"]+)"/g)].map(match => match[1]),
+    ['https://example.test/old', 'https://example.test/old']);
+  assert.equal(visibleReply(comparison), body);
+  for (const [undefinedRef, definition] of [['[doc]', draft], ['[other]', '[other]: https://example.test/old']]) {
+    const display = withOriginal(undefinedRef, { question: 'Rewrite.', draft: definition });
+    assert.doesNotMatch(md.render(display).split('<details')[0], /href=/);
+  }
+  const sameUrl = withOriginal(body, { question: 'Rewrite.', draft: body });
+  assert.ok(sameUrl.includes('</summary>\n\n' + body + '\n\n</details>'));
+});
+
+codexTest('update refreshes the tool and editor even when MCP started in the replaced plugin directory', async t => {
   const fixture = isolatedHosts(t, { agy: true, reply: polished });
   const installer = fileURLToPath(new URL('../scripts/agy-cli.mjs', import.meta.url));
   const cli = action => {
@@ -247,7 +283,11 @@ codexTest('update refreshes the tool and editor in the existing MCP connection',
   write(toolSource, fs.readFileSync(toolSource, 'utf8').replace('Polish one Antigravity draft', 'Old tool description'));
   const running = await connect(fixture, { installedPath });
   assert.equal(running.capabilities.tools.listChanged, true);
-  const list = async () => (await running.request('tools/list')).result.tools[0].description;
+  const list = async () => {
+    const { result, error } = await running.request('tools/list');
+    assert.equal(error, undefined, error?.message);
+    return result.tools[0].description;
+  };
   assert.match(await list(), /^Old tool description/);
   assert.equal(toolText(await running.call()), polished);
   assert.equal(execs(fixture).at(-1).instructions, 'Old installed editor instructions');

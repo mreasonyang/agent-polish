@@ -20,6 +20,7 @@ export const polishInputSchema = {
     trigger: { type: 'string', enum: ['auto', 'explicit'] },
     rewrite_request: { type: 'string', description: 'Optional editing directions explicitly supplied by the user.' },
     selection: { type: 'string', minLength: 1, description: 'Optional exact, uniquely occurring passage to edit within the draft.' },
+    previous_polished_reply: { type: 'boolean', description: 'For an explicit edit, set true only when draft is a previous polish_reply result with its appended original-text disclosure. Omit for text supplied by the user.' },
     body_only: { type: 'boolean', description: 'Set to true if the user requests only the rewritten body or an exact format.' }
   }
 };
@@ -30,6 +31,8 @@ export function validInput(input) {
     polishInputSchema.required.every((key) => Object.hasOwn(input, key)) &&
     typeof input.question === 'string' && typeof input.draft === 'string' &&
     (input.body_only === undefined || typeof input.body_only === 'boolean') &&
+    (input.previous_polished_reply === undefined ||
+      (input.trigger === 'explicit' && typeof input.previous_polished_reply === 'boolean')) &&
     polishInputSchema.properties.trigger.enum.includes(input.trigger) &&
     (input.rewrite_request === undefined ||
       (input.trigger === 'explicit' && typeof input.rewrite_request === 'string' && !!input.rewrite_request.trim())) &&
@@ -44,7 +47,7 @@ export async function polishReply(input, { signal, timeout = 90_000, available =
   try {
     if (signal?.aborted || !draft.trim()) return original;
     const initialMode = readSettings().mode;
-    if (initialMode === 'off' || (initialMode === 'manual' && trigger === 'auto')) return original;
+    if (initialMode === 'off' || (initialMode === 'manual' && trigger === 'auto') || !available(trigger)) return original;
 
     const selected = selection !== undefined;
     const start = selected ? draft.indexOf(selection) : 0;
@@ -61,11 +64,12 @@ export async function polishReply(input, { signal, timeout = 90_000, available =
     const reply = await withWorkspace((workspace) => editWithCodex(workspace, { signal, timeout }, outputSchema, () => {
       // Recheck the current preferences before the native client receives the draft.
       const { mode, model, effort } = readSettings();
-      if (signal?.aborted || !available() || mode === 'off' || (mode === 'manual' && initialMode !== 'manual')) return;
+      if (signal?.aborted || !available(trigger) || mode === 'off' || (mode === 'manual' && initialMode !== 'manual')) return;
       return { model, effort, instructions: editorPrompts[trigger === 'explicit' ? 'turbo' : mode], prompt };
     }));
 
     if (reply === undefined || signal?.aborted) return original;
+    if (!selected && !reply.trim()) throw new Error('Codex returned an empty whole-reply edit');
     const text = draft.slice(0, start) + reply + draft.slice(end);
     if (trigger === 'explicit' && text === draft) return { text, notice: 'Codex returned the original draft.' };
     return { text };

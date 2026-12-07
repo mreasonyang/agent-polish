@@ -13,7 +13,7 @@ import {
   AgyInstallError, agyProfile, requireAgyCli, installedAgy, validateAgyBundle,
   changeAgyPlugin, installAgyPlugin, loadAgySettings, checkCodexProvider
 } from './agy_install.mjs';
-import { automaticMode, savedModeHook, setEagerPolishTool } from '../plugins/agy-polish/scripts/mode-hook-config.mjs';
+import { automaticMode, prepareEagerPolishTool, savedModeHook } from '../plugins/agy-polish/scripts/mode-hook-config.mjs';
 import { removeSettings } from '../plugins/agy-polish/scripts/settings.mjs';
 
 const fail = (zh, en) => new AgyInstallError(tr(zh, en));
@@ -34,9 +34,9 @@ const channel = npmChannel(root, agyPackage, 'plugins/agy-polish/plugin.json');
 const agySetupCommand = `${windows ? 'npx.cmd' : 'npx'} ${agyPackage}@${channel} setup`;
 
 function changedMcpBootstrap(installed, incoming) {
-  const entry = join('scripts', 'mcp-server.mjs');
   try {
-    return !fs.readFileSync(join(installed, entry)).equals(fs.readFileSync(join(incoming, entry)));
+    return ['mcp-server.mjs', 'native-installation.mjs', 'directory-lock.mjs'].some(file =>
+      !fs.readFileSync(join(installed, 'scripts', file)).equals(fs.readFileSync(join(incoming, 'scripts', file))));
   } catch {
     return true;
   }
@@ -205,10 +205,24 @@ async function runAgyHost(action, plan, installDependency, lang, hook) {
   fs.mkdirSync(profile, { recursive: true, mode: 0o700 });
   const installed = await withLock(profile, async () => {
     const before = installedAgy();
+    const pluginRoot = before?.path ?? join(agyProfile(), 'plugins', 'agy-polish');
+    const mcpError = () => fail('无法写入 Antigravity 的 MCP 设置，请检查 mcp_config.json。',
+      'Could not update Antigravity MCP settings. Check mcp_config.json.');
+    async function changeWithMcp(enabled, operation) {
+      let undo;
+      // Complete the config write before native AgY replaces or removes the plugin.
+      try { undo = prepareEagerPolishTool(pluginRoot, enabled)?.(); }
+      catch { throw mcpError(); }
+      try { await operation(); }
+      catch (error) {
+        try { undo?.(); }
+        catch { throw mcpError(); }
+        throw error;
+      }
+    }
     if (action === 'uninstall') {
-      if (before) changeAgyPlugin('uninstall');
+      await changeWithMcp(false, () => { if (before) changeAgyPlugin('uninstall'); });
       if (installedAgy()) throw fail('agy 仍显示插件已安装，请再试一次卸载。', 'agy still lists the plugin as installed. Run uninstall again.');
-      setEagerPolishTool(before?.path ?? join(profile, 'plugins', 'agy-polish'), false);
       try { await removeSettings(); }
       catch {
         throw fail('插件已移除，但无法删除 agy-polish 设置。请检查设置目录的权限后重试。',
@@ -234,9 +248,11 @@ async function runAgyHost(action, plan, installDependency, lang, hook) {
     const hookEnabled = hook === undefined
       ? previousHook ?? auto
       : hook === 'on';
-    // Persist a fresh install's selected mode before agy can load the plugin.
-    if (!before) await save();
-    installAgyPlugin(path, hookEnabled);
+    await changeWithMcp(hookEnabled && auto, async () => {
+      // Persist a fresh install's selected mode before AgY can load the plugin.
+      if (!before) await save();
+      installAgyPlugin(path, hookEnabled);
+    });
     let entry = installedAgy();
     if (before?.enabled === false && entry?.enabled === true) {
       changeAgyPlugin('disable');
@@ -247,8 +263,6 @@ async function runAgyHost(action, plan, installDependency, lang, hook) {
         'agy did not confirm the plugin version and enabled state. Check the installation in Antigravity.');
     }
     if (before) await save();
-    try { setEagerPolishTool(entry.path, hookEnabled && auto); }
-    catch { throw fail('无法写入 Antigravity 的 MCP 设置，请检查 mcp_config.json。', 'Could not update Antigravity MCP settings. Check mcp_config.json.'); }
     console.log(action === 'update'
       ? t('agy-polish 已更新到 ', 'Updated agy-polish to ') + version
       : t('agy-polish 已安装，版本 ', 'agy-polish is installed, version ') + version);
@@ -258,6 +272,10 @@ async function runAgyHost(action, plan, installDependency, lang, hook) {
       console.log(t(
         '这次升级更新了 MCP 入口。已打开的 Antigravity 会话需重启 agy-polish MCP 服务一次。终端打开 /mcp，桌面打开「自定义 → 已安装 → MCP Servers」，选择 agy-polish 的 Restart。',
         'For this upgrade, restart the agy-polish MCP server once in open sessions. Open /mcp in the terminal or Customizations → Installed → MCP Servers in the app, then select Restart for agy-polish.'));
+    } else if (action === 'update' && entry.enabled) {
+      console.log(t(
+        '若升级前打开的会话仍无法加载 agy-polish 或仍显示旧工具，请在终端打开 /mcp，或在桌面打开「自定义 → 已安装 → MCP Servers」，选择 agy-polish 的 Restart。',
+        'If a session opened before an upgrade still cannot load agy-polish or shows old tools, open /mcp in the terminal or Customizations → Installed → MCP Servers in the app and select Restart for agy-polish.'));
     }
     return entry;
   });

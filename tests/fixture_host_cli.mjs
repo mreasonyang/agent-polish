@@ -35,6 +35,8 @@ function reply(data) {
 
 function setAgyEnabled(name, enabled) {
   const config = fs.existsSync(agyConfig) ? readJson(agyConfig) : { plugins: {} };
+  if (enabled === undefined && !Object.hasOwn(config.plugins ?? {}, name)) return;
+  config.plugins ??= {};
   if (enabled === undefined) delete config.plugins[name];
   else config.plugins[name] = { enabled };
   fs.writeFileSync(agyConfig, JSON.stringify(config));
@@ -157,7 +159,6 @@ if (args.includes('--version')) {
     fs.mkdirSync(dirname(destination), { recursive: true });
     fs.rmSync(destination, { recursive: true, force: true });
     fs.cpSync(target, destination, { recursive: true });
-    setAgyEnabled(manifest.name, true);
     console.log(`Installed plugin "${manifest.name}" from local path`);
   } else if (action === 'uninstall') {
     fs.rmSync(join(agyPlugins, target), { recursive: true, force: true });
@@ -172,7 +173,7 @@ if (args.includes('--version')) {
     reply(names.map(name => {
       const path = join(agyPlugins, name);
       const { version } = readJson(join(path, 'plugin.json'));
-      return { name, version, enabled: config.plugins[name]?.enabled !== false, path };
+      return { name, version, enabled: config.plugins?.[name]?.enabled !== false, path };
     }));
   } else throw new Error(`Unexpected Antigravity plugin command: ${args.join(' ')}`);
 } else {

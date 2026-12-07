@@ -21,6 +21,8 @@ Agent Polish 提供两个插件。在 Codex 里聊天就装 **Codex Polish**，�
 
 新开一个 Antigravity 聊天。首次出现工具授权提示时，允许 `agy-polish` 的 `polish_reply`。可以试试 **“/polish 把上一条回复缩成两句话”**。编辑失败时保留原稿。之后说 **“配置回复润色”**，就能换模型、调思考等级、改用 Turbo 或关闭润色。
 
+在 Antigravity 桌面端，点改稿下方的 **“查看改写前的原文”** 就能展开对照。继续要求修改这条回复时，会以上次显示的改稿为原文。说 **“只输出正文”** 就只返回改好的文字。
+
 ### 在 Codex 里，让 Gemini 润色
 
 新安装默认使用 **Gemini 4 Hydrogen · 中等思考等级**，复用 Antigravity 的登录。缺少 `agy` 时安装器可协助安装。这个方向需要支持插件的 Codex CLI 和 `agy` 1.2.1 或更高版本。在 T3 Code 中使用时选择 Codex 后端。

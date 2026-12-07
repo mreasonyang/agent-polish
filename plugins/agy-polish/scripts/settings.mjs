@@ -1,14 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import {
-  lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync
+  existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync
 } from 'node:fs';
-import { homedir } from 'node:os';
-import { basename, dirname, join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { dirname, join } from 'node:path';
 import { withWorkspace } from './codex-process.mjs';
 import { withCodexAppServer } from './codex-provider.mjs';
 import { withLock } from './directory-lock.mjs';
-import { automaticMode, setEagerPolishTool, setModeHook } from './mode-hook-config.mjs';
+import { automaticMode, prepareEagerPolishTool, setModeHook } from './mode-hook-config.mjs';
+import { nativeInstallation, settingsPath } from './native-installation.mjs';
 
 const MODES = ['normal', 'turbo', 'manual', 'off'];
 export const DEFAULT_MODEL = 'gpt-6.2-sol';
@@ -16,11 +15,6 @@ export const DEFAULT_EFFORT = 'xhigh';
 export const FOLLOW_CODEX = 'codex-default';
 const EMPTY_SETTINGS = { mode: 'manual', model: null, effort: null };
 const own = Object.hasOwn;
-
-function settingsPath() {
-  const directory = process.env.CODEX_POLISH_AGY_SETTINGS_DIR || join('.gemini', 'config', 'agy-polish');
-  return resolve(homedir(), directory, 'settings.json');
-}
 
 function readDocument(file) {
   let value;
@@ -109,13 +103,21 @@ export async function writeSettings(patch, hookRoot, profileInstall = false) {
     try {
       writeFileSync(stage, JSON.stringify(document, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
       const auto = automaticMode(settings.mode);
-      const previous = hookRoot && setModeHook(hookRoot, auto);
+      const updateEager = profileInstall ? prepareEagerPolishTool(hookRoot, auto) : undefined;
+      const undoEager = updateEager?.();
+      let undoHook;
       try {
-        if (profileInstall) setEagerPolishTool(hookRoot, auto);
+        if (hookRoot) {
+          const previous = setModeHook(hookRoot, auto);
+          if (previous !== auto) undoHook = () => setModeHook(hookRoot, previous);
+        }
         replaceSettings(stage, file);
       } catch (error) {
-        if (hookRoot) setModeHook(hookRoot, previous);
-        if (profileInstall) setEagerPolishTool(hookRoot, previous === true && automaticMode(current.mode));
+        try {
+          undoHook?.();
+        } finally {
+          undoEager?.();
+        }
         throw error;
       }
       return settings;
@@ -126,13 +128,9 @@ export async function writeSettings(patch, hookRoot, profileInstall = false) {
 }
 
 function setFromChat(patch) {
-  const root = dirname(import.meta.dirname);
-  const profile = dirname(dirname(root));
-  // Only change the active plugin's installed copy. Source checkouts and npm packages are immutable.
-  const profileInstall = basename(profile) === 'config' && basename(dirname(profile)) === '.gemini';
-  const installed = basename(dirname(root)) === 'plugins' && (basename(profile) === '.agents' || profileInstall);
-  if (!patch.mode || !installed) return writeSettings(patch);
-  return withLock(profile, () => writeSettings(patch, root, profileInstall));
+  const install = patch.mode && nativeInstallation(dirname(import.meta.dirname));
+  if (!install) return writeSettings(patch);
+  return withLock(install.profile, () => writeSettings(patch, install.root, install.global));
 }
 
 export async function listModels({ signal, timeout = 20_000 } = {}) {
@@ -207,6 +205,6 @@ export async function runSettingsCommand([command, ...args]) {
   }
 }
 
-if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
+if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === import.meta.filename) {
   await runSettingsCommand(process.argv.slice(2));
 }

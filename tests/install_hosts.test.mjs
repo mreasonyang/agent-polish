@@ -107,6 +107,10 @@ hostTest('AgY configures automatic tool loading on opt-in and preserves native c
   assert.equal(managed.command, 'node');
   assert.equal(managed.args[0], join(installedReverse(box), 'scripts', 'mcp-server.mjs'));
   assert.deepEqual(managed.tools, { polish_reply: { eager: true } });
+  const nativeConfig = join(box.home, '.gemini', 'config', 'config.json');
+  assert.equal(fs.existsSync(nativeConfig), false);
+  assert.deepEqual(await managedTools(managed.args), ['polish_reply']);
+  write(nativeConfig, JSON.stringify({ plugins: { other: { enabled: false } } }));
   assert.deepEqual(await managedTools(managed.args), ['polish_reply']);
   native('disable');
   assert.deepEqual(await managedTools(managed.args), []);
@@ -114,15 +118,18 @@ hostTest('AgY configures automatic tool loading on opt-in and preserves native c
     name: 'polish_reply', arguments: { question: 'What is DNS?', draft: 'Draft.', trigger: 'auto' }
   });
   assert.equal(disabled.error?.code, -32602);
+  assert.match(disabled.error.message, /unavailable/);
   native('enable');
   assert.deepEqual(await managedTools(managed.args), ['polish_reply']);
   const enabledMcp = fs.readFileSync(globalMcp, 'utf8');
-  fs.appendFileSync(join(installedReverse(box), 'scripts', 'mcp-server.mjs'), '\n// Previous MCP bootstrap\n');
-  const updated = cli('update');
-  assert.match(updated, /Updated agy-polish to /);
-  assert.match(updated, /restart the agy-polish MCP server/);
-  assert.match(updated, /Open \/mcp in the terminal/);
-  assert.doesNotMatch(cli('update'), /restart the agy-polish MCP server/);
+  for (const file of ['mcp-server.mjs', 'native-installation.mjs', 'directory-lock.mjs']) {
+    fs.appendFileSync(join(installedReverse(box), 'scripts', file), '\n// Previous MCP bootstrap\n');
+    const updated = cli('update');
+    assert.match(updated, /Updated agy-polish to /);
+    assert.match(updated, /restart the agy-polish MCP server/, file);
+    assert.match(updated, /Open \/mcp in the terminal/);
+  }
+  assert.match(cli('update'), /If a session opened before an upgrade.*Restart for agy-polish/);
   assert.equal(read()[group].enabled, true);
   assert.equal(fs.readFileSync(globalMcp, 'utf8'), enabledMcp);
   // A native toggle takes priority over a saved automatic mode on update and ordinary setup reruns.

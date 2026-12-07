@@ -21,9 +21,7 @@ const error = (zh, en) => new AgyInstallError(tr(zh, en));
 const readJSON = path => JSON.parse(readFileSync(path, 'utf8'));
 const isObject = value => value && typeof value === 'object' && !Array.isArray(value);
 
-export function agyProfile() {
-  return join(homedir(), '.gemini', 'config');
-}
+export { agyProfile } from '../plugins/agy-polish/scripts/native-installation.mjs';
 
 function run(cli, args, timeout) {
   return spawnSync(cli.command, [...cli.args, ...args], {

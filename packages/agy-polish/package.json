@@ -1,6 +1,6 @@
 {
   "name": "@kyun.si/agy-polish",
-  "version": "0.0.5-beta.1",
+  "version": "0.0.5",
   "description": "Polish Antigravity replies with Codex · 用 Codex 润色 Antigravity 回复",
   "license": "Apache-2.0",
   "type": "module",
@@ -36,6 +36,6 @@
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/",
-    "tag": "beta"
+    "tag": "latest"
   }
 }

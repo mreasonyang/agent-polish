@@ -2,7 +2,7 @@
 
 [中文使用说明](docs/README.zh-CN.md) · [English README](README.md)
 
-## AGY Polish 0.0.5-beta.1
+## AGY Polish 0.0.5
 
 - 单独发送「别说人话」，会让 Codex 改写上一条回复。插件将这句口令原样传给 Codex 作为改写要求。
 - Sending 「别说人话」 on its own asks Codex to rewrite the previous reply. The plugin passes the command verbatim as the editing instruction.

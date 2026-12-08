@@ -21,6 +21,8 @@ Choosing Auto or Turbo in Antigravity setup enables the plugin’s mode hook. Au
 
 Start a new Antigravity chat. If prompted, allow the `polish_reply` tool from `agy-polish`. Try **“/polish Rewrite the previous reply in two sentences.”** If the editor fails, the chat keeps the original draft. Say **“Set up reply polishing”** to select another model or reasoning effort, switch to Turbo, or turn editing off.
 
+Send **「说人话」** or **「别说人话」** on its own to have Codex rewrite the previous reply.
+
 In the Antigravity App, expand **View text before the rewrite** below the edited reply to compare it with the original. A follow-up edit uses the displayed rewrite. Ask for only the body to get the edited text on its own.
 
 ### Edit replies in Codex with Gemini

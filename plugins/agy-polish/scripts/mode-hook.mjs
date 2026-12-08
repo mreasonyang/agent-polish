@@ -31,10 +31,10 @@ function modeContext() {
   if ((mode === 'normal' || mode === 'turbo') && showsTerminalDraft(input.artifactDirectoryPath)) {
     guidance += ' ' + terminalDraft;
   }
-  if (typeof input.lastUserInput === 'string' && /^说人话[。！.!]*$/u.test(input.lastUserInput.trim())) {
+  if (typeof input.lastUserInput === 'string' && /^别?说人话[。！.!]*$/u.test(input.lastUserInput.trim())) {
     guidance = mode === 'off'
       ? 'For this request, return the previous assistant reply verbatim. Do not call polish_reply or invoke Codex.'
-      : 'The user explicitly asks for the previous reply in plain language. Call polish_reply once with trigger "explicit". ' +
+      : 'The user explicitly asks to rewrite the previous reply. Call polish_reply once with trigger "explicit". ' +
         'Use the complete previous assistant reply verbatim as draft, its original question if available, and the exact user request as rewrite_request. ' +
         'Send the original reply to the editor before rewriting any of it yourself. Deliver the tool result as specified in the plugin rule.';
     guidance += ' If there is no previous reply, ask which text to rewrite.';

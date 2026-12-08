@@ -12,6 +12,7 @@ import { cacheScope, withCache } from './recovery.mjs';
 
 const MODES = ['auto', 'manual', 'off'];
 export const MODE_FILE = 'codex-polish.mode';
+export const DEFAULT_TRIGGER_MODE = 'manual';
 const HISTORY_FILE = 'codex-polish.history-turns';
 export const DECISIONS_FILE = 'codex-polish.decisions';
 export const MODEL_FILE = 'codex-polish.model';
@@ -38,7 +39,7 @@ const DECISION_REASONS = { rewrite: 'needs_rewrite', keep: 'already_clear' };
 
 export function triggerMode() {
   const value = readProfileSetting(MODE_FILE, 16);
-  const mode = value?.toLowerCase() ?? 'auto';
+  const mode = value?.toLowerCase() ?? DEFAULT_TRIGGER_MODE;
   return MODES.includes(mode) ? mode : null;
 }
 
@@ -263,6 +264,7 @@ const REWRITE_SHORTCUTS = new Set([
   'rewrite', 'rewrite it', 'polish', 'polish it', 'speak plainly', 'plain english', 'in plain english',
   'say it in plain english', 'say that in plain english', 'put it in plain english', 'put that in plain english',
 ]);
+const VIEW_ORIGINAL_SHORTCUTS = new Set(['查看原稿', '查看原文', '查看改写前的原文', 'show the original draft', 'show the original text']);
 
 export function runHook() {
   if (!supportedNode()) {
@@ -288,7 +290,9 @@ export function runHook() {
   }
   if (mode === 'off') return;
   const command = typeof event.prompt === 'string' && event.prompt.trim().match(/^([^。.!！]+)[。.!！]*$/u);
-  const rewriteLast = command && REWRITE_SHORTCUTS.has(command[1].trimEnd().toLowerCase());
+  const shortcut = command && command[1].trimEnd().toLowerCase();
+  if (VIEW_ORIGINAL_SHORTCUTS.has(shortcut)) return;
+  const rewriteLast = REWRITE_SHORTCUTS.has(shortcut);
   if (mode === 'manual' && !rewriteLast) return;
   const lang = language();
   const workflow = JSON.stringify(path.resolve(import.meta.dirname, '../skills/codex-polish/WORKFLOW.md'));

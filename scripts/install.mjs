@@ -1,45 +1,50 @@
 #!/usr/bin/env node
-// Install Codex Polish through the native Codex plugin manager.
+// Manage the native Codex installation of Codex Polish.
 import * as fs from 'node:fs';
 import { basename, dirname, isAbsolute, join, normalize, resolve } from 'node:path';
-import { homedir, tmpdir } from 'node:os';
+import { homedir } from 'node:os';
 import { createHash, randomUUID } from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
-import { on, once } from 'node:events';
-import { createServer } from 'node:net';
-import { Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
-import { clearLine, createInterface, cursorTo, emitKeypressEvents, moveCursor } from 'node:readline';
-import { createInterface as createPrompt } from 'node:readline/promises';
-import { setTimeout as sleep } from 'node:timers/promises';
-import { isDeepStrictEqual } from 'node:util';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { createInterface } from 'node:readline';
+import { isDeepStrictEqual, parseArgs } from 'node:util';
+import { fileURLToPath } from 'node:url';
 import { executable, windows, agyDirectory, windowsSystemTool, openRegular, sameEntry } from '../plugins/codex-polish/hooks/platform.mjs';
 import { language, languageSettings, tr } from '../plugins/codex-polish/hooks/ui_locale.mjs';
-import { DEFAULT_GEMINI_MODEL, DEFAULT_THINKING_LEVEL, DECISIONS_FILE, MODE_FILE, PROFILE_PREFERENCE_FILES, findAgy, runtimeStatus, saveModelSelection, triggerMode } from '../plugins/codex-polish/hooks/preferences.mjs';
-import { REWRITE_MODE_FILE, REWRITE_MODES } from '../plugins/codex-polish/hooks/rewrite_mode.mjs';
+import { DEFAULT_GEMINI_MODEL, DEFAULT_THINKING_LEVEL, DEFAULT_TRIGGER_MODE, DECISIONS_FILE, MODE_FILE, PROFILE_PREFERENCE_FILES, historyTurns, runtimeStatus, saveModelSelection, triggerMode } from '../plugins/codex-polish/hooks/preferences.mjs';
+import { REWRITE_MODE_FILE, REWRITE_MODES, rewriteModeSettings } from '../plugins/codex-polish/hooks/rewrite_mode.mjs';
 import { accessSettingFile, readProfileSetting, writeProfileSetting } from '../plugins/codex-polish/hooks/profile_setting.mjs';
 import { readOpenAIKey, saveOpenAIKey, clearOpenAIKey } from '../plugins/codex-polish/hooks/openai_credentials.mjs';
 import { cleanupProjectSettings } from '../plugins/codex-polish/hooks/owned_settings.mjs';
-import { removeProfileCache, sqliteModule } from '../plugins/codex-polish/hooks/recovery.mjs';
+import { removeProfileCache } from '../plugins/codex-polish/hooks/recovery.mjs';
 import { openSetupCatalog } from './setup_catalog.mjs';
 import { preserve } from './native_cache.mjs';
+import { withExistingLock, withLock } from './installer_lock.mjs';
+import { AGY_INSTALL, installAgyBootstrap, supportedAgy } from './agy_bootstrap.mjs';
+import { ask, chooseOption, terminalKeys, thinkingLabels, waitForCatalog } from './installer_terminal.mjs';
+import { available, canonical, compareVersions as compareInstallerVersions, interactiveTerminal, LEGACY_BOTH_SETUP, npmChannel, pathDirectories, VERSION } from './installer_common.mjs';
+export { withLock };
 
 export const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 export const MARKET = 'codex-polish-local',
   NAME = 'codex-polish',
   PLUGIN_ID = NAME + '@' + MARKET;
+// Codex keys plugin hooks by plugin ID, manifest path, event, group and handler index.
+const promptHookKey = PLUGIN_ID + ':hooks/hooks.json:user_prompt_submit:0:0';
 export const INDEX = '.agents/plugins/marketplace.json',
   PRODUCT = 'plugins/' + NAME;
+const emptyHooks = { hooks: {} };
+const hookPath = './hooks/hooks.json';
+const manifestPath = join(PRODUCT, '.codex-plugin', 'plugin.json');
 const CODEX_INSTALL = 'https://developers.openai.com/codex/cli/';
 const GEMINI_KEYS = 'https://aistudio.google.com/apikey';
 const OPENAI_KEYS = 'https://platform.openai.com/api-keys';
 const OPENAI_OFFER_FILE = 'codex-polish.openai-offer';
-const openAICommand = `${windows ? 'npx.cmd' : 'npx'} @kyun.si/codex-polish openai`;
-const installAgyCommand = `${windows ? 'npx.cmd' : 'npx'} @kyun.si/codex-polish setup --install-agy`;
-const AGY_INSTALL = 'https://antigravity.google/docs/getting-started/?tab=cli';
-const AGY_BOOTSTRAP = 'https://antigravity.google/cli/install.' + (windows ? 'ps1' : 'sh');
-const VERSION = '[0-9]+\\.[0-9]+\\.[0-9]+(?:[-+][a-zA-Z0-9.+-]+)?';
+const LAST_IMPLICIT_AUTOMATIC_VERSION = '0.0.4-beta.3';
+const codexPackage = '@kyun.si/codex-polish';
+const channel = npmChannel(ROOT, codexPackage, PRODUCT + '/.codex-plugin/plugin.json');
+const codexCommandPrefix = `${windows ? 'npx.cmd' : 'npx'} ${codexPackage}@${channel}`;
+const openAICommand = codexCommandPrefix + ' openai';
+const installAgyCommand = codexCommandPrefix + ' setup --install-agy';
 const validVersion = new RegExp('^' + VERSION + '$');
 const snapshotName = new RegExp('^' + VERSION + '-[0-9a-f]{20}$');
 const localSource = { source: 'local', path: './' + PRODUCT };
@@ -61,12 +66,6 @@ function readPlain(path, maxBytes) {
   } finally {
     fs.closeSync(fd);
   }
-}
-// Keep each Codex profile separate, including profiles that have not been created yet.
-function canonical(path) {
-  path = resolve(path);
-  if (fs.existsSync(path)) return fs.realpathSync.native(path);
-  return join(canonical(dirname(path)), basename(path));
 }
 function registeredPath(path) {
   // Rust canonicalize() returns Win32 device paths; the marketplace list
@@ -115,13 +114,13 @@ function productFiles(root) {
   walk('');
   return files;
 }
-function fingerprint(root) {
+function fingerprint(root, read = readPlain) {
   const files = [normalize(INDEX), ...productFiles(join(root, PRODUCT)).map((file) => join(PRODUCT, file))];
   const hash = createHash('sha256');
   for (const file of files) {
     const path = join(root,file);
     const mode = fs.lstatSync(path).mode & 0o7777;
-    hash.update(file + '\0' + mode + '\0').update(sha(readPlain(path)).digest());
+    hash.update(file + '\0' + mode + '\0').update(sha(read(path)).digest());
   }
   return { digest: hash.digest('hex').slice(0, 20), files };
 }
@@ -150,26 +149,8 @@ export function bundleVersion(root) {
   return metadata.version;
 }
 export function compareVersions(a, b) {
-  function parts(version) {
-    if (typeof version !== 'string' || !validVersion.test(version))
-      throw fail('没法确定已安装插件的版本。', "Couldn't determine the installed plugin version.");
-    const [release, prerelease] = version.split('+')[0].split(/-(.*)/s);
-    return [release.split('.').map(BigInt), prerelease?.split('.')];
-  }
-  const [x, xp] = parts(a),
-    [y, yp] = parts(b);
-  const cmp = (a, b) => (a < b ? -1 : Number(a > b));
-  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return cmp(x[i], y[i]);
-  if (!xp || !yp) return Number(!xp) - Number(!yp);
-  for (let i = 0; i < Math.min(xp.length, yp.length); i++) {
-    const l = xp[i],
-      r = yp[i],
-      ln = /^\d+$/.test(l),
-      rn = /^\d+$/.test(r);
-    const order = ln !== rn ? Number(rn) - Number(ln) : ln ? cmp(BigInt(l), BigInt(r)) : cmp(l, r);
-    if (order) return order;
-  }
-  return cmp(xp.length, yp.length);
+  return compareInstallerVersions(a, b, () =>
+    fail('没法确定已安装插件的版本。', "Couldn't determine the installed plugin version."));
 }
 function verifiedPaths(entry) {
   if (!fs.lstatSync(entry).isDirectory()) return null;
@@ -199,22 +180,23 @@ function verifiedPaths(entry) {
     return null;
   }
 }
-function makeSnapshot(root, store, minimumVersions, registered) {
-  const version = bundleVersion(root);
-  for (const existing of minimumVersions) {
-    if (compareVersions(version, existing) < 0)
-      throw fail(
-        `这个安装包是 ${version}，比已安装的 ${existing} 旧。请使用更新的安装包。`,
-        `This package has ${version}, which is older than the installed ${existing}. Use a newer package.`
-      );
-  }
-  const { digest, files } = fingerprint(root),
+function makeSnapshot(root, store, version, registered, withHook) {
+  const manifest = join(root, manifestPath);
+  const read = path => {
+    const bytes = readPlain(path);
+    if (!withHook || path !== manifest) return bytes;
+    const plugin = JSON.parse(bytes);
+    if (!isDeepStrictEqual(plugin.hooks, emptyHooks)) return bytes;
+    plugin.hooks = [hookPath];
+    return Buffer.from(JSON.stringify(plugin, null, 2) + '\n');
+  };
+  const { digest, files } = fingerprint(root, read),
     target = join(store, version + '-' + digest);
   const occupied = statMaybe(target);
   if (occupied) {
     if (!ownsSnapshot(target, store) || !occupied.isDirectory())
       throw fail('安装路径已被占用。', 'The snapshot path is already occupied.');
-    if (target === registered || verifiedPaths(target)) return [target, version];
+    if (target === registered || verifiedPaths(target)) return target;
   }
   const temp = fs.mkdtempSync(join(store, '.prepare-'));
   try {
@@ -223,7 +205,7 @@ function makeSnapshot(root, store, minimumVersions, registered) {
       const dest = join(stage, file),
         src = join(root, file);
       fs.mkdirSync(dirname(dest), { recursive: true });
-      fs.writeFileSync(dest, readPlain(src));
+      fs.writeFileSync(dest, read(src));
       fs.chmodSync(dest, fs.lstatSync(src).mode & 0o7777);
     }
     if (fingerprint(stage).digest !== digest)
@@ -240,7 +222,7 @@ function makeSnapshot(root, store, minimumVersions, registered) {
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });
   }
-  return [target, version];
+  return target;
 }
 function codexCommand(env = process.env) {
   const found = executable('codex', env);
@@ -463,6 +445,21 @@ export async function writeEnabled(value) {
   if (!['ok', 'okOverridden'].includes(result.status))
     throw fail('Codex 配置接口没有确认写入。', "Codex didn't confirm that it saved the setting.");
 }
+async function previousHookChoice(previous, version) {
+  if (previous) {
+    const hooks = readJSON(join(previous, manifestPath)).hooks;
+    if (isDeepStrictEqual(hooks, emptyHooks)) return false;
+    if (isDeepStrictEqual(hooks, [hookPath])) return true;
+  }
+  const automatic = triggerMode() === 'auto' || Boolean(legacyAutomaticMode(version));
+  if (!previous) return automatic;
+  // Before hook registration was optional, Manual installs also declared this handler.
+  // Keep it for anyone who explicitly enabled or trusted it for chat history.
+  const cwd = homedir();
+  const { config } = await nativeConfig('config/read', { includeLayers: false, cwd }, { cwd });
+  const state = config.hooks?.state?.[promptHookKey];
+  return state?.enabled ?? (automatic || Boolean(state?.trusted_hash || state?.trusted_content_hash));
+}
 async function hookGuidance(lang, mode, cwd = process.cwd()) {
   const settings = tr('Codex「设置 → Hooks」（CLI 输入 /hooks）', 'Codex Settings → Hooks (/hooks in the CLI)', lang);
   let hook;
@@ -473,10 +470,21 @@ async function hookGuidance(lang, mode, cwd = process.cwd()) {
     return tr(`未能读取 hook 状态。可在 ${settings} 中查看 UserPromptSubmit。`,
       `Couldn’t read the hook’s status. Check UserPromptSubmit in ${settings}.`, lang);
   }
+  const active = !hook && activeSnapshot(snapshotStore());
+  if (active && isDeepStrictEqual(readJSON(join(active, manifestPath)).hooks, emptyHooks)) {
+    if (mode === 'manual') return tr('手动润色已开启，UserPromptSubmit 未注册。需要改写时直接说「说人话」。',
+      'Manual polishing is on. UserPromptSubmit is not registered. Ask to polish a reply when you want an edit.', lang);
+    const command = codexCommandPrefix + ' update --hook on';
+    return tr(`UserPromptSubmit 未注册。运行 ${command}，然后在 ${settings} 中启用并信任它，再新开聊天。`,
+      `UserPromptSubmit is not registered. Run ${command}, then enable and trust it in ${settings} and start a new chat.`, lang);
+  }
   if (!hook) return tr('Codex 没有列出本插件的 UserPromptSubmit。请在插件设置中确认已安装并启用 Codex Polish。',
     'Codex hasn’t listed UserPromptSubmit for this plugin. Check that Codex Polish is installed and enabled in plugin settings.', lang);
-  if (!hook.enabled) return tr(`UserPromptSubmit 已停用。要自动润色或附带历史，可在 ${settings} 中启用它。`,
-    `UserPromptSubmit is disabled. To use automatic polishing or include history, enable it in ${settings}.`, lang);
+  if (!hook.enabled) {
+    const manual = mode === 'manual' ? tr('手动润色已开启。', 'Manual polishing is on. ', lang) : '';
+    return manual + tr(`UserPromptSubmit 已关闭。要自动润色或附带历史，在 ${settings} 中启用并信任它，再新开聊天。`,
+      `UserPromptSubmit is off. For automatic polishing or chat history, enable and trust it in ${settings}, then start a new chat.`, lang);
+  }
   if (hook.trustStatus === 'trusted') return tr('Codex 已信任 UserPromptSubmit。', 'Codex trusts UserPromptSubmit.', lang);
   if (mode === 'manual' && ['modified', 'untrusted'].includes(hook.trustStatus))
     return tr(`手动润色已开启。想在改写时附带聊天历史，可在 ${settings} 中信任 UserPromptSubmit，再新开聊天。`,
@@ -618,7 +626,7 @@ export function preserveNativeCache(store, previous, state, alternate) {
     );
   }
 }
-async function setup(root, store, run, setEnabled, action) {
+async function setup(root, store, run, setEnabled, action, savePreferences, hookChoice) {
   const market = await registeredMarket(run, store);
   const active = activeSnapshot(store);
   if (market && !active)
@@ -650,7 +658,19 @@ async function setup(root, store, run, setEnabled, action) {
     );
   }
   const enabled = before?.enabled ?? true;
-  const [target, version] = makeSnapshot(root, store, before ? [before.version] : [], previous);
+  const version = bundleVersion(root);
+  if (before && compareVersions(version, before.version) < 0)
+    throw fail(
+      `这个安装包是 ${version}，比已安装的 ${before.version} 旧。请使用更新的安装包。`,
+      `This package has ${version}, which is older than the installed ${before.version}. Use a newer package.`
+    );
+  // Resolve the legacy implicit trigger before choosing the hook. A concurrent explicit mode wins.
+  if (!savePreferences && store === snapshotStore() && legacyAutomaticMode(before?.version))
+    saveSetupMode(MODE_FILE, 'auto', { ifMissing: true });
+  const withHook = hookChoice ?? (store === snapshotStore() && await previousHookChoice(previous, before?.version));
+  const target = makeSnapshot(root, store, version, previous, withHook);
+  // A new plugin can be loaded as soon as Codex registers it.
+  if (!before) await savePreferences?.();
   if (before)
     writeAtomicJson(join(store, '.pending-update.json'), { previous: basename(previous), target: basename(target), version: before.version, enabled });
   preserveNativeCache(store, previous, before);
@@ -677,7 +697,10 @@ async function setup(root, store, run, setEnabled, action) {
     if (before) finishPending(store);
     throw error;
   }
-  if (before) finishPending(store);
+  if (before) {
+    finishPending(store);
+    await savePreferences?.();
+  }
   if (!enabled)
     return [
       tr(
@@ -867,72 +890,6 @@ async function uninstall(store, run) {
   activateSnapshot(store, null);
   return cleanUninstallData(store);
 }
-// Lock a directory that outlives the installation. The OS releases the handle on exit.
-export async function withLock(directory, action) {
-  if (process.platform === 'darwin') {
-    // Darwin's O_EXLOCK from <sys/fcntl.h> is not exported by node:fs.
-    const O_EXLOCK = 0x20;
-    let fd;
-    for (;;) {
-      try {
-        fd = fs.openSync(directory, O_RDONLY | O_DIRECTORY | O_EXLOCK | fs.constants.O_NONBLOCK);
-        break;
-      } catch (error) {
-        if (error.code !== 'EAGAIN') throw error;
-        await sleep(50);
-      }
-    }
-    try { return await action(); }
-    finally { fs.closeSync(fd); }
-  }
-
-  // Both namespaces are kernel objects. No socket pathname or TCP port is used.
-  const entry = fs.statSync(directory, { bigint: true });
-  const name = `codex-polish-lock-${entry.dev}-${entry.ino}`;
-  const address = windows ? '\\\\.\\pipe\\' + name : '\0' + name;
-  const server = createServer(socket => socket.destroy());
-  for (;;) {
-    try {
-      const listening = once(server, 'listening');
-      server.listen({ path: address, exclusive: true });
-      await listening;
-      break;
-    } catch (error) {
-      if (error.code !== 'EADDRINUSE') throw error;
-      await sleep(50);
-    }
-  }
-  try { return await action(); }
-  finally { await new Promise(resolve => server.close(resolve)); }
-}
-
-// A previous installer may still hold its SQLite lock. Only a regular, empty,
-// single-link file with the original identity is eligible for removal.
-async function withExistingLock(file, action, remove) {
-  const entry = fs.lstatSync(file, { bigint: true, throwIfNoEntry: false });
-  if (!entry?.isFile() || entry.size !== 0n || entry.nlink !== 1n) return action();
-  const { DatabaseSync } = sqliteModule();
-  const url = pathToFileURL(file);
-  url.searchParams.set('mode', 'rw');
-  const db = new DatabaseSync(url.href);
-  let result;
-  try {
-    try { db.exec('BEGIN EXCLUSIVE'); }
-    catch (error) {
-      if (![5, 6].includes(error.errcode)) throw error;
-      throw fail('另一个安装程序正在运行，请等它结束后再试。', 'Another installer is running. Try again after it finishes.');
-    }
-    result = await action();
-  } finally {
-    db.close();
-  }
-  if (remove) {
-    const current = fs.lstatSync(file, { bigint: true, throwIfNoEntry: false });
-    if (current?.isFile() && current.size === 0n && current.nlink === 1n && sameEntry(entry, current)) fs.unlinkSync(file);
-  }
-  return result;
-}
-
 function removeEmptyDirectory(directory) {
   try { fs.rmdirSync(directory); }
   catch (error) {
@@ -940,7 +897,7 @@ function removeEmptyDirectory(directory) {
   }
 }
 
-export async function manage(action, root, store, run = codex, setEnabled = writeEnabled) {
+export async function manage(action, root, store, run = codex, setEnabled = writeEnabled, savePreferences, hookChoice) {
   const profileStore = store === snapshotStore();
   const anchor = profileStore ? codexProfile() : dirname(store);
   fs.mkdirSync(anchor, { recursive: true, mode: 0o700 });
@@ -956,11 +913,11 @@ export async function manage(action, root, store, run = codex, setEnabled = writ
     }
     const remove = action === 'uninstall';
     const status = await withExistingLock(join(store, '.installer.sqlite'), async () => {
-      if (!remove) return setup(root, store, run, setEnabled, action);
+      if (!remove) return setup(root, store, run, setEnabled, action, savePreferences, hookChoice);
       const message = await uninstall(store, run);
       finishPending(store);
       return [message, false];
-    }, remove);
+    }, remove, fail);
     if (remove) {
       removeEmptyDirectory(store);
       if (profileStore) removeEmptyDirectory(dirname(store));
@@ -970,12 +927,31 @@ export async function manage(action, root, store, run = codex, setEnabled = writ
   if (action === 'uninstall' && profileStore) {
     const target = agyDirectory();
     const file = join(target, '.codex-polish-agy.sqlite');
-    if (statMaybe(file)) await withLock(target, () => withExistingLock(file, () => {}, true));
+    if (statMaybe(file)) await withLock(target, () => withExistingLock(file, () => {}, true, fail));
   }
   return result;
 }
-function readChecks() {
-  return { ...runtimeStatus(), ...languageSettings() };
+function readChecks(implicitMode) {
+  const modeConfigured = readProfileSetting(MODE_FILE, 16) !== null;
+  return { ...runtimeStatus(modeConfigured ? undefined : implicitMode), mode_configured: modeConfigured, ...languageSettings() };
+}
+function hasImplicitAutomaticTrigger(version) {
+  return typeof version === 'string' && compareVersions(version, LAST_IMPLICIT_AUTOMATIC_VERSION) <= 0;
+}
+function legacyAutomaticMode(version) {
+  if (!hasImplicitAutomaticTrigger(version) || readProfileSetting(MODE_FILE, 16) !== null) return null;
+  const { rewrite_mode, rewrite_mode_configured } = rewriteModeSettings();
+  return rewrite_mode_configured ? rewrite_mode : null;
+}
+async function managedVersion(store) {
+  try {
+    const snapshot = activeSnapshot(store);
+    if (!snapshot || !await registeredMarket(codex, store)) return null;
+    const version = bundleVersion(snapshot);
+    return installed(codex)?.version === version ? version : null;
+  } catch {
+    return null;
+  }
 }
 function checkAgyVersion(checks) {
   if (checks.agy_path && checks.agy_available && !supportedAgy(checks.agy_path)) {
@@ -985,105 +961,16 @@ function checkAgyVersion(checks) {
   return checks;
 }
 
-function saveSetupMode(file, value) {
+function saveSetupMode(file, value, options) {
   try {
-    writeProfileSetting(file, value);
+    writeProfileSetting(file, value, options);
   } catch {
     throw new SetupError(tr('无法保存默认设置。请检查 Codex 用户目录的写入权限。',
       'Could not save your defaults. Check write access to your Codex profile.', language()));
   }
 }
-async function runBootstrap(script, target, options) {
-  const shell = windows ? windowsSystemTool('WindowsPowerShell/v1.0/powershell.exe') : '/bin/bash';
-  const args = windows ? ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File'] : [];
-  const proc = spawn(shell, [...args, script, '--dir', target], { ...options, stdio: 'ignore', detached: !windows, windowsHide: true });
-  function killGroup() {
-    if (proc.pid) {
-      try {
-        if (windows) {
-          spawnSync(windowsSystemTool('taskkill.exe'), ['/PID', String(proc.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
-          proc.kill('SIGKILL');
-        } else process.kill(-proc.pid, 'SIGKILL');
-      } catch (error) {
-        if (error.code !== 'ESRCH') throw error;
-      }
-    }
-  }
-  const timer = setTimeout(killGroup, 180_000);
-  process.once('SIGINT', killGroup);
-  process.once('SIGTERM', killGroup);
-  try {
-    const status = await new Promise((done, reject) => proc.once('error', reject).once('close', done));
-    if (status !== 0) throw fail('Google 的安装程序没有完成。', 'Google’s installer didn’t finish.');
-  } finally {
-    clearTimeout(timer);
-    process.off('SIGINT', killGroup);
-    process.off('SIGTERM', killGroup);
-  }
-}
-async function downloadBootstrap(file) {
-  const signal = AbortSignal.timeout(30_000);
-  let url = new URL(AGY_BOOTSTRAP);
-  for (let redirects = 0; redirects <= 5; redirects++) {
-    const response = await fetch(url, { signal, redirect: 'manual' });
-    if (response.ok && response.body) {
-      await pipeline(Readable.fromWeb(response.body), fs.createWriteStream(file, { flags: 'wx', mode: 0o600 }), {
-        signal
-      });
-      return;
-    }
-    await response.body?.cancel();
-    const location = response.headers.get('location');
-    if (![301, 302, 303, 307, 308].includes(response.status) || !location) break;
-    url = new URL(location, url);
-    if (url.protocol !== 'https:') break;
-  }
-  throw fail('从 Google 下载 agy 失败。', 'Could not download agy from Google.');
-}
-function agyEnvironment() {
-  const env = { ...process.env };
-  for (const key of Object.keys(env)) {
-    if (['OPENAI_API_KEY', 'GEMINI_API_KEY', 'BASH_ENV', 'ENV'].includes(key.toUpperCase())) delete env[key];
-  }
-  return env;
-}
-function supportedAgy(binary) {
-  const result = spawnSync(binary, ['--version'], {
-    env: agyEnvironment(), encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
-    timeout: 5000, maxBuffer: 16 * 1024, killSignal: 'SIGKILL'
-  });
-  const version = result.status === 0 && /(?:^|\s)v?(\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?(?:\+[a-zA-Z0-9.-]+)?)(?=\s|$)/.exec(result.stdout);
-  return Boolean(version && compareVersions(version[1], '1.2.1') >= 0);
-}
 export async function installAgy() {
-  const target = agyDirectory();
-  fs.mkdirSync(target, { recursive: true });
-  await withLock(target, () => withExistingLock(join(target, '.codex-polish-agy.sqlite'), async () => {
-    const existing = findAgy();
-    if (existing) {
-      if (supportedAgy(existing)) return;
-      throw fail('请将现有的 Antigravity CLI 更新到 1.2.1 或更高版本。', 'Update your existing Antigravity CLI to version 1.2.1 or later.');
-    }
-    const binary = join(target, windows ? 'agy.exe' : 'agy');
-    if (statMaybe(binary))
-      throw fail(`请先检查 ${binary}，这个路径已被占用。`, `Check ${binary}. That path is already in use.`);
-    const temp = fs.mkdtempSync(join(tmpdir(), 'codex-polish-agy-')),
-      script = join(temp, windows ? 'install.ps1' : 'install.sh');
-    const options = { cwd: temp, env: agyEnvironment() };
-    try {
-      await downloadBootstrap(script);
-      try {
-        await runBootstrap(script, target, options);
-        if (!supportedAgy(binary))
-          throw fail('需要 Antigravity CLI 1.2.1 或更新版。', 'Antigravity CLI 1.2.1 or later is required.');
-      } catch (error) {
-        if (statMaybe(binary) && !fs.lstatSync(binary).isDirectory()) fs.unlinkSync(binary);
-        throw error;
-      }
-    } finally {
-      fs.rmSync(temp, { recursive: true, force: true });
-    }
-  }, true));
+  return installAgyBootstrap(fail);
 }
 function decisionsSummary(checks, lang) {
   if (checks.mode === 'manual' || checks.mode === 'off') {
@@ -1091,14 +978,14 @@ function decisionsSummary(checks, lang) {
       ? tr('点名润色会用 Turbo，直接交给 Gemini。', 'Requested rewrites use Turbo and go straight to Gemini.', lang)
       : tr('已关闭润色。', 'Polishing is off.', lang);
     if (checks.rewrite_mode === 'normal' && checks.decisions_mode === 'auto' && checks.openai_key_configured && !checks.openai_key_malformed)
-      return current + tr('切回自动润色后，Normal 会使用你已开启的 OpenAI Decisions API 检查。',
-        ' Switching to automatic polishing will use the OpenAI Decisions API check you enabled for Normal mode.', lang);
+      return current + tr('切回按需改写后，会使用你已开启的 OpenAI Decisions API 检查。',
+        ' Switching to Auto will use the OpenAI Decisions API check you enabled.', lang);
     return current;
   }
   if (checks.rewrite_mode === 'turbo')
     return tr(
-      '自动润色时，Turbo 会跳过 OpenAI Decisions API 检查，把草稿直接交给 Gemini。可在 Codex 里说「恢复普通模式」。',
-      'For automatic polishing, Turbo skips the OpenAI Decisions API check and sends each draft directly to Gemini. Say “Switch back to normal mode” to restore Normal for automatic polishing.',
+      '自动润色时，Turbo 会跳过 OpenAI Decisions API 检查，把草稿直接交给 Gemini。可在 Codex 里说「自动润色时只在有必要时改写」切回按需改写。',
+      'For automatic polishing, Turbo skips the OpenAI Decisions API check and sends each draft directly to Gemini. Say “Switch to Auto · rewrite when useful” to switch back to Auto.',
       lang
     );
   if (checks.decisions_mode === 'off')
@@ -1160,8 +1047,8 @@ const issues = {
     'Unset CODEX_POLISH_AGY_AUTH to use the default Antigravity sign-in (existing-session).'
   ],
   rewrite_mode_invalid: [
-    '自动润色的改写模式无效。点名润色仍使用 Turbo。要恢复自动润色，请在 Codex 里说「恢复普通模式」或「切换到 Turbo 模式」。',
-    'The automatic rewrite mode is invalid. Explicit requests still use Turbo. To restore automatic polishing, ask Codex to “Switch back to normal mode” or “Switch to turbo mode”.'
+    '自动润色的改写模式无效。点名润色仍使用 Turbo。要恢复自动润色，请在 Codex 里说「自动润色时只在有必要时改写」或「切换到 Turbo 模式」。',
+    'The automatic rewrite mode is invalid. Explicit requests still use Turbo. To restore automatic polishing, ask Codex to “Switch to Auto · rewrite when useful” or “Switch to Turbo mode”.'
   ],
   gemini_model_invalid: [
     '改写模型设置无效。请在 Codex 里说「选择改写模型」。',
@@ -1186,21 +1073,6 @@ export function setupIssues(checks, lang = checks.ui_language || language()) {
     }
   return [lines, [...pages]];
 }
-async function ask(prompt) {
-  const io = createPrompt({ input: process.stdin, output: process.stdout });
-  const controller = new AbortController();
-  const cancel = () => controller.abort();
-  io.once('SIGINT', cancel);
-  io.once('close', cancel);
-  try {
-    return (await io.question(prompt, { signal: controller.signal })).trim();
-  } catch {
-    console.log();
-    return null;
-  } finally {
-    io.close();
-  }
-}
 function openPage(url) {
   if (windows)
     return spawnSync(windowsSystemTool('rundll32.exe'), ['url.dll,FileProtocolHandler', url], { stdio: 'ignore', timeout: 5000 }).status === 0;
@@ -1209,61 +1081,6 @@ function openPage(url) {
       .status === 0
   );
 }
-async function* terminalKeys(input, output, show, signal) {
-  if (input.destroyed || input.readableEnded || signal?.aborted) return;
-  const wasRaw = !!input.isRaw;
-  const wasFlowing = input.readableFlowing;
-  function restoreInput() {
-    if (!wasRaw && input.isRaw && !input.destroyed) input.setRawMode(false);
-  }
-  emitKeypressEvents(input);
-  const keys = on(input, 'keypress', { close: ['end', 'close'], signal });
-  // A stream may destroy its terminal handle immediately after emitting end.
-  input.once('end', restoreInput);
-  try {
-    if (!wasRaw) input.setRawMode(true);
-    input.resume();
-    show();
-    yield* keys;
-  } catch (error) {
-    if (!signal?.aborted || error.name !== 'AbortError') throw error;
-  } finally {
-    await keys.return();
-    input.off('end', restoreInput);
-    restoreInput();
-    if (!wasFlowing) input.pause();
-    output.write('\n');
-  }
-}
-async function chooseOption(title, options, lang, input = process.stdin, output = process.stdout, initialChoice, signal) {
-  let selected = Math.max(0, options.findIndex(option => option.id === initialChoice));
-  function draw() {
-    for (const [index, option] of options.entries()) {
-      clearLine(output, 0);
-      // A provider label is display text, including any literal terminal controls.
-      const label = option.name.replace(/\p{Cc}/gu, char => '\\u' + char.charCodeAt(0).toString(16).padStart(4, '0'));
-      output.write((selected === index ? '❯ ● ' : '  ○ ') + label);
-      if (index < options.length - 1) output.write('\r\n');
-    }
-  }
-  const show = () => {
-    output.write(title + '\n' + tr('用 ↑ ↓ 方向键移动，按回车确认。\n', 'Use ↑ ↓ to move and Enter to confirm.\n', lang));
-    draw();
-  };
-  for await (const [, key] of terminalKeys(input, output, show, signal)) {
-    if (key.name === 'return' || key.name === 'enter') return options[selected].id;
-    if (key.name === 'escape' || (key.ctrl && ['c', 'd'].includes(key.name))) return null;
-    if (key.name !== 'up' && key.name !== 'down') continue;
-    const next = Math.max(0, Math.min(options.length - 1, selected + (key.name === 'up' ? -1 : 1)));
-    if (next === selected) continue;
-    selected = next;
-    moveCursor(output, 0, 1 - options.length);
-    cursorTo(output, 0);
-    draw();
-  }
-  return null;
-}
-
 async function readHiddenKey(lang, input, output) {
   const show = () => output.write(tr('在此粘贴 OpenAI API 密钥（输入隐藏，留空按回车可返回）：',
     'Paste your OpenAI API key here (input is hidden, press Enter with an empty field to go back): ', lang));
@@ -1292,8 +1109,8 @@ export async function manageOpenAI(lang, { onboarding = false, input = process.s
     ? t('使用 OpenAI Decisions API 判断是否需要 Gemini 改写？（可选，按用量计费）',
       'Use the OpenAI Decisions API to check whether Gemini should rewrite the draft? (Optional, billed by API usage)')
     : t('可选的 OpenAI Decisions API 检查', 'Optional OpenAI Decisions API check');
-  const details = t('在 Normal 自动润色时，插件会把本轮问题、草稿和你设置的自定义润色提示词发给 OpenAI Decisions API，检查是否需要 Gemini 改写。API 调用由你的 OpenAI 账号付费。',
-    'In Normal mode, automatic polishing sends the current question, draft, and any custom polishing prompt to the OpenAI Decisions API to check whether Gemini should rewrite the draft. Your OpenAI account pays for these API calls.');
+  const details = t('选择按需改写并启用此检查后，插件会把本轮问题、草稿和你设置的自定义润色提示词发给 OpenAI Decisions API，检查是否需要 Gemini 改写。API 调用由你的 OpenAI 账号付费。',
+    'If you select Auto and enable this check, the plugin sends the current question, draft, and any custom polishing prompt to the OpenAI Decisions API to check whether Gemini should rewrite the draft. Your OpenAI account pays for these API calls.');
   const enable = { id: 'enable', name: t('用自己的 OpenAI API 密钥开启检查', 'Enable with my own OpenAI API key') };
   const back = { id: 'back', name: t('返回', 'Back') };
   let choices;
@@ -1329,8 +1146,8 @@ export async function manageOpenAI(lang, { onboarding = false, input = process.s
     if (value === null) return true;
     saveOpenAIKey(value);
     if (action === 'enable') writeProfileSetting(DECISIONS_FILE, null);
-    output.write(t('已保存密钥。Normal 模式自动润色时可使用 OpenAI Decisions API 检查。\n',
-      'Key saved. The OpenAI Decisions API check is available for automatic polishing in Normal mode.\n'));
+    output.write(t('已保存密钥。按需改写可以使用 OpenAI Decisions API 检查。\n',
+      'Key saved. The OpenAI Decisions API check is available in Auto.\n'));
     return true;
   } catch (error) {
     if (error instanceof RangeError)
@@ -1343,37 +1160,14 @@ export async function manageOpenAI(lang, { onboarding = false, input = process.s
 }
 export function chooseSetupMode(lang, current, input, output) {
   const currentLabel = id => id === current ? tr('（当前）', ' (current)', lang) : '';
-  const normalLabel = current ? currentLabel('normal') : tr('（默认）', ' (default)', lang);
-  return chooseOption(tr('默认怎么润色？', 'How should replies be polished by default?', lang), [
-    { id: 'normal', name: 'Normal' + normalLabel + tr(' · 按需改写', ' · rewrite when useful', lang) },
+  const manualLabel = current ? currentLabel('manual') : tr('（默认）', ' (default)', lang);
+  return chooseOption(tr('在 Codex 中如何润色？', 'How should Codex replies be polished?', lang), [
+    { id: 'manual', name: tr('仅手动 · 只在我要求时润色', 'Manual · polish only when asked', lang) + manualLabel },
+    { id: 'normal', name: tr('自动润色 · 有必要才改写', 'Auto · rewrite when useful', lang) + currentLabel('normal') },
     { id: 'turbo', name: 'Turbo' + currentLabel('turbo') + tr(' · 每次都请 Gemini 改写', ' · ask Gemini to rewrite every time', lang) },
-    { id: 'manual', name: tr('仅手动 · 只在我要求时润色', 'Only when asked', lang) + currentLabel('manual') },
     { id: 'off', name: tr('关闭润色', 'Turn off polishing', lang) + currentLabel('off') }
-  ], lang, input, output, current);
+  ], lang, input, output, current ?? DEFAULT_TRIGGER_MODE);
 }
-
-// Keep Esc, Ctrl-C and EOF responsive while the Codex agent reads account metadata.
-async function waitForCatalog(operation, message, input, output, signal) {
-  const controller = new AbortController();
-  const cancelled = (async () => {
-    const show = () => output.write(message);
-    for await (const [, key] of terminalKeys(input, output, show, AbortSignal.any([signal, controller.signal]))) {
-      if (key.name === 'escape' || (key.ctrl && ['c', 'd'].includes(key.name))) break;
-    }
-    return null;
-  })();
-  try {
-    return await Promise.race([cancelled, operation()]);
-  } finally {
-    controller.abort();
-    await cancelled;
-  }
-}
-
-const thinkingLabels = {
-  low: ['低', 'Low'], medium: ['中', 'Medium'], high: ['高', 'High'], xhigh: ['极高', 'Extra High'],
-  fixed: ['由模型固定', 'Fixed by the model']
-};
 
 export async function chooseSetupModel(checks, lang, input = process.stdin, output = process.stdout, openCatalog = openSetupCatalog) {
   const controller = new AbortController();
@@ -1449,6 +1243,7 @@ export async function showSetupGuidance({
   installDependency = false,
   dependencyOnly = false,
   interactive = process.stdin.isTTY && process.stdout.isTTY,
+  configureMode = true,
   check = readChecks,
   saveRewriteMode = value => saveSetupMode(REWRITE_MODE_FILE, value),
   saveTriggerMode = value => saveSetupMode(MODE_FILE, value),
@@ -1473,24 +1268,19 @@ export async function showSetupGuidance({
     );
     return !installDependency;
   }
-  if (interactive && !dependencyOnly) {
-    let current = checks.mode;
-    if (current === 'auto') current = checks.rewrite_mode_configured ? checks.rewrite_mode : undefined;
+  if (interactive && !dependencyOnly && configureMode) {
+    const current = currentSetupMode(checks);
     const selected = await chooseMode(lang, current);
     if (!selected) return true;
-    if (selected !== current) {
-      const useAutomatic = REWRITE_MODES.includes(selected);
-      const mode = useAutomatic ? 'auto' : selected;
-      if (useAutomatic && (!checks.rewrite_mode_configured || selected !== checks.rewrite_mode)) {
-        await saveRewriteMode(selected);
-      }
-      if (mode !== checks.mode) await saveTriggerMode(mode);
+    if (needsSetupModeSave(checks, current, selected)) {
+      await applySetupMode(checks, selected, saveRewriteMode, saveTriggerMode);
       checks = check();
     }
   }
   if (checks.mode === 'off') {
-    console.log(tr('已关闭润色。要重新开启，可再次运行 setup。', 'Polishing is off. Run setup again to turn it back on.', lang));
-    if (!installDependency || (interactive && !dependencyOnly)) return true;
+    if (!dependencyOnly) console.log(tr('已关闭润色。要重新开启，可在 Codex 中说「开启自动润色」。',
+      'Polishing is off. To turn it back on, say “Enable automatic polishing” in Codex.', lang));
+    if (!installDependency) return true;
     dependencyOnly = true;
   }
   checkAgyVersion(checks);
@@ -1564,8 +1354,45 @@ export async function showSetupGuidance({
       if (!browse(page))
         console.log(tr(`浏览器没能打开页面，请手动访问 ${page}`, `Couldn't open the browser. Visit ${page}`, lang));
   }
+  if (checks.agy_available && checks.google_auth_method === 'existing-session') {
+    console.log(tr('如果 Antigravity 提示登录，请在终端运行 agy 并登录 Google。',
+      'If Antigravity asks you to sign in, run agy in your terminal and sign in with Google.', lang));
+  }
   return true;
 }
+
+async function applySetupMode(checks, selected, saveRewriteMode, saveTriggerMode) {
+  const automatic = REWRITE_MODES.includes(selected);
+  const mode = automatic ? 'auto' : selected;
+  if (automatic && (!checks.rewrite_mode_configured || selected !== checks.rewrite_mode))
+    await saveRewriteMode(selected);
+  if (mode !== checks.mode) await saveTriggerMode(mode);
+}
+
+function currentSetupMode(checks) {
+  if (checks.mode === 'auto') return checks.rewrite_mode;
+  return checks.mode === DEFAULT_TRIGGER_MODE && checks.mode_configured === false ? undefined : checks.mode;
+}
+
+function needsSetupModeSave(checks, current, selected) {
+  return selected !== current || (checks.mode === 'auto' && !checks.rewrite_mode_configured);
+}
+
+function showCodexSharingNotice(checks, lang) {
+  const notice = tr(
+    '选择自动润色后，插件会把本轮问题和 Codex 草稿通过 Antigravity CLI 发给 Google Gemini。',
+    'Automatic polishing sends the current question and Codex draft to Google Gemini through the Antigravity CLI.', lang);
+  const turns = checks.history_turns;
+  console.log(notice + tr(' 保存过的自定义润色提示词也会发给 Gemini。',
+    ' Any saved custom polishing prompt goes to Gemini as well.', lang));
+  if (turns > 0) console.log(tr(
+    `信任 UserPromptSubmit 后，整条回复的改写最多还会带上前 ${turns} 轮问答。`,
+    `With UserPromptSubmit trusted, whole-reply rewrites can also include up to ${turns} earlier exchanges.`, lang));
+  if (checks.decisions_mode === 'auto' && checks.openai_key_configured) console.log(tr(
+    '选择按需改写时，已开启的 OpenAI Decisions API 检查会接收本轮问题、草稿和自定义润色提示词。',
+    'In Auto, your enabled OpenAI Decisions API check receives the question, draft, and any custom polishing prompt.', lang));
+}
+
 export function doctor(checks = checkAgyVersion(readChecks())) {
   const lang = checks.ui_language,
     modes = { manual: ['只在我要求时', 'only when asked'], auto: ['自动改写', 'automatic'], off: ['已关闭', 'off'] };
@@ -1637,24 +1464,149 @@ export function doctor(checks = checkAgyVersion(readChecks())) {
 }
 function usage(lang) {
   return tr(
-    '用法：node scripts/install.mjs [setup|update|doctor|openai|uninstall] [--install-agy]\nsetup 安装插件并选择模式和模型，再次运行可关闭或重新开启润色（默认命令）。update 更新插件，doctor 检查插件设置和运行环境，openai 管理可选的 OpenAI Decisions API 检查和密钥，uninstall 卸载。\n--install-agy 在缺少 agy 时安装，仅限 setup 和 update。\n-h, --help 显示帮助并退出。',
-    'Usage: node scripts/install.mjs [setup|update|doctor|openai|uninstall] [--install-agy]\nsetup (default) installs the plugin. Run it again to change your mode or model, turn polishing off, or turn it back on. update upgrades the plugin, doctor checks your settings and local environment, openai manages the optional OpenAI Decisions API check and its key, and uninstall removes the plugin.\n--install-agy installs Google’s Antigravity CLI if missing during setup or update.\n-h, --help shows this help.',
+    '用法：codex-polish [setup|update|doctor|uninstall] [--install-agy] [--advanced] [--hook on|off]\nsetup（默认命令）安装 Codex 插件，可选择润色模式、Gemini 模型和思考等级。\n--install-agy 可在 setup 或 update 中安装 Google 的 Antigravity CLI。\n--hook on|off 可在 setup 或 update 中注册或移除本插件的 hook。\ncodex-polish openai 管理可选的 OpenAI Decisions API 检查和密钥。\n旧命令仍支持 --host codex|agy|both。Antigravity 插件的独立命令为 agy-polish。\n-h, --help 显示帮助。',
+    'Usage: codex-polish [setup|update|doctor|uninstall] [--install-agy] [--advanced] [--hook on|off]\nsetup (default) installs the Codex plugin and lets you choose the polishing mode, Gemini model and thinking level.\n--install-agy can install Google’s Antigravity CLI during setup or update.\n--hook on|off registers or removes this plugin’s hook during setup or update.\ncodex-polish openai manages the optional OpenAI Decisions API check and its key.\nLegacy commands still accept --host codex|agy|both. The standalone Antigravity command is agy-polish.\n-h, --help shows this help.',
     lang
   );
 }
+
+async function runCodexHost(action, { installDependency, hook }, lang) {
+  const store = snapshotStore();
+  if (action === 'doctor') {
+    let checks = readChecks();
+    if (!checks.mode_configured && checks.codex_available && hasImplicitAutomaticTrigger(await managedVersion(store)))
+      checks = readChecks('auto');
+    checkAgyVersion(checks);
+    console.log(doctor(checks));
+    if (checks.mode === 'auto' || (checks.mode === 'manual' && checks.history_turns > 0))
+      console.log(await hookGuidance(checks.ui_language, checks.mode));
+    return 0;
+  }
+  const interactive = interactiveTerminal();
+  let savePreferences;
+  let hookChoice = hook === undefined ? undefined : hook === 'on';
+  if (action === 'setup' && interactive) {
+    const checks = readChecks();
+    const legacyMode = !checks.mode_configured && checks.rewrite_mode_configured && checks.codex_available
+      ? legacyAutomaticMode(await managedVersion(store)) : null;
+    const current = legacyMode ?? currentSetupMode(checks);
+    showCodexSharingNotice(checks, lang);
+    const mode = await chooseSetupMode(lang, current);
+    if (!mode) return null;
+    if (mode !== current) hookChoice ??= REWRITE_MODES.includes(mode);
+    if (legacyMode && mode === DEFAULT_TRIGGER_MODE) {
+      savePreferences = () => saveSetupMode(MODE_FILE, mode);
+    } else if (needsSetupModeSave(checks, current, mode)) {
+      savePreferences = () => applySetupMode(readChecks(), mode,
+        value => saveSetupMode(REWRITE_MODE_FILE, value), value => saveSetupMode(MODE_FILE, value));
+    }
+  }
+  const [message, enabled] = await manage(action, ROOT, store, undefined, undefined, savePreferences, hookChoice);
+  console.log(message);
+  const onboard = action === 'setup' && (enabled || interactive);
+  if ((onboard || installDependency) && !(await showSetupGuidance({
+    installDependency, dependencyOnly: !onboard, interactive, configureMode: false
+  }))) return 1;
+  if (enabled) {
+    const trigger = triggerMode();
+    if (trigger === 'auto' || (trigger === 'manual' && historyTurns() > 0))
+      console.log(await hookGuidance(lang, trigger, homedir()));
+    if (onboard && trigger !== 'off') console.log(
+      tr('要调整模式、模型或思考等级，在 Codex 中说「配置回复润色」。',
+        'To change the mode, model, or thinking level, say “Set up Codex Polish” in Codex.', lang));
+  }
+  return 0;
+}
+
+function reportInstallerError(error, lang) {
+  console.error(error instanceof SetupError ? error.message :
+    tr('没法核对安装文件或环境。请检查文件权限和发行包后再试。',
+      "Couldn't verify the installation files or environment. Check the package and file permissions, then try again.", lang));
+}
+
+function legacyAgyCommand() {
+  const source = join(ROOT, 'scripts', 'agy-cli.mjs');
+  if (available(source)) return [process.execPath, source];
+  const scope = dirname(ROOT);
+  if (basename(scope) === '@kyun.si') {
+    const sibling = join(scope, 'agy-polish', 'scripts', 'agy-cli.mjs');
+    if (available(sibling)) return [process.execPath, sibling];
+  }
+  for (const directory of pathDirectories()) {
+    const command = resolve(directory, windows ? 'agy-polish.exe' : 'agy-polish');
+    if (available(command, fs.constants.X_OK)) return [command];
+    if (windows && available(join(directory, 'agy-polish.cmd'))) {
+      for (const prefix of [join(directory, 'node_modules'), dirname(directory)]) {
+        const script = join(prefix, '@kyun.si', 'agy-polish', 'scripts', 'agy-cli.mjs');
+        if (available(script)) return [process.execPath, script];
+      }
+    }
+  }
+  return null;
+}
+
+function npxCommand() {
+  if (!windows) return ['npx'];
+  // Use npm's JS entry point so arguments never pass through cmd.exe.
+  const directories = [
+    ...(process.env.npm_execpath ? [dirname(process.env.npm_execpath)] : []),
+    ...[dirname(process.execPath), ...pathDirectories()].map(dir => join(dir, 'node_modules', 'npm', 'bin'))
+  ];
+  const entry = directories.map(dir => join(dir, 'npx-cli.js')).find(file => available(file));
+  return entry ? [process.execPath, entry] : null;
+}
+
+function delegateLegacyAgy(action, { installDependency, advanced, hook }, lang, codexStatus) {
+  const flags = [...(installDependency ? ['--install-agy'] : []), ...(advanced ? ['--advanced'] : []), ...(hook ? ['--hook', hook] : [])];
+  const spec = `@kyun.si/agy-polish@${channel}`;
+  let command = legacyAgyCommand();
+  if (!command) {
+    const npx = npxCommand();
+    if (npx) command = [...npx, '--yes', spec];
+  }
+  if (command) {
+    const [bin, ...args] = command;
+    const env = { ...process.env };
+    delete env[LEGACY_BOTH_SETUP];
+    if (action === 'setup' && codexStatus !== undefined) {
+      env[LEGACY_BOTH_SETUP] = codexStatus === 0 ? 'codex-complete' : 'codex-failed';
+    }
+    const result = spawnSync(bin, [...args, action, ...flags], { stdio: 'inherit', windowsHide: true, env });
+    if (result.status === 0) return 0;
+  }
+  const standalone = [windows ? 'npx.cmd' : 'npx', spec, action, ...flags].join(' ');
+  console.error(tr(`Antigravity 操作未完成。可单独运行 ${standalone}`,
+    `The Antigravity operation did not finish. Run ${standalone} directly.`, lang));
+  return 1;
+}
+
 export async function main(args = process.argv.slice(2)) {
   const lang = language();
   if (args.includes('-h') || args.includes('--help')) {
     console.log(usage(lang));
     return 0;
   }
-  const actions = args.filter((arg) => arg !== '--install-agy');
-  const action = actions[0] ?? 'setup';
-  if (actions.length > 1 || !['setup', 'update', 'doctor', 'openai', 'uninstall'].includes(action)) {
+  let action, host, installDependency, advanced, hook;
+  try {
+    const { values, positionals } = parseArgs({
+      args, allowPositionals: true,
+      options: { host: { type: 'string', multiple: true }, 'install-agy': { type: 'boolean' }, advanced: { type: 'boolean' }, hook: { type: 'string' } }
+    });
+    action = positionals[0] ?? 'setup';
+    host = values.host?.[0] ?? 'codex';
+    installDependency = values['install-agy'] ?? false;
+    advanced = values.advanced ?? false;
+    hook = values.hook;
+    if (positionals.length > 1 || !['setup', 'update', 'doctor', 'openai', 'uninstall'].includes(action) ||
+        (advanced && action !== 'setup') ||
+        (hook !== undefined && (!['on', 'off'].includes(hook) || !['setup', 'update'].includes(action))) ||
+        (values.host && (values.host.length !== 1 || !['codex', 'agy', 'both'].includes(host) || action === 'openai'))) {
+      throw new Error('invalid installer arguments');
+    }
+  } catch {
     console.error(usage(lang));
     return 2;
   }
-  const installDependency = args.includes('--install-agy');
   if (installDependency && !['setup', 'update'].includes(action)) {
     const flag = '--install-agy';
     console.error(tr(`${flag} 只能用于 setup 或 update`, `${flag} only works with setup or update`, lang));
@@ -1662,31 +1614,23 @@ export async function main(args = process.argv.slice(2)) {
   }
   try {
     if (action === 'openai') return (await manageOpenAI(lang)) ? 0 : 1;
-    if (action === 'doctor') {
-      const checks = checkAgyVersion(readChecks());
-      console.log(doctor(checks));
-      if (checks.mode !== 'off') console.log(await hookGuidance(checks.ui_language, checks.mode));
-      return 0;
+    const options = { installDependency, advanced, hook };
+    let status = 0;
+    if (host !== 'agy') {
+      try {
+        const result = await runCodexHost(action, options, lang);
+        if (result === null) return 0;
+        status = result;
+      }
+      catch (error) {
+        reportInstallerError(error, lang);
+        status = 1;
+      }
     }
-    const [message, enabled] = await manage(action, ROOT, snapshotStore());
-    console.log(message);
-    const setup = action === 'setup' && (enabled || (process.stdin.isTTY && process.stdout.isTTY));
-    if ((setup || installDependency) && !(await showSetupGuidance({ installDependency, dependencyOnly: !setup }))) return 1;
-    if (enabled) {
-      const mode = triggerMode();
-      if (mode !== 'off') console.log(await hookGuidance(lang, mode, homedir()));
-    }
-    return 0;
+    if (host !== 'codex') status = Math.max(status, delegateLegacyAgy(action, options, lang, host === 'both' ? status : undefined));
+    return status;
   } catch (error) {
-    console.error(
-      error instanceof SetupError
-        ? error.message
-        : tr(
-            '没法核对安装文件或环境。请检查文件权限和发行包后再试。',
-            "Couldn't verify the installation files or environment. Check the package and file permissions, then try again.",
-            lang
-          )
-    );
+    reportInstallerError(error, lang);
     return 1;
   }
 }

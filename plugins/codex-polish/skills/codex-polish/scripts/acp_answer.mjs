@@ -15,24 +15,32 @@ export function completedAnswer(input, { sessionId, model, thinkingLevel, cwd, s
       (turnsBack !== undefined && (selection || !Number.isSafeInteger(turnsBack) || turnsBack < 1)))
     throw Error('invalid_options');
   if (!record(input) || typeof input.output !== 'string') throw Error('invalid_input');
-  const { draft, question, source_label } = input;
+  const { draft, question } = input;
   validateSourceText(draft);
   if (turnsBack || question !== undefined) validateSourceText(question);
 
   const { state, events } = readACP(null, input.output, { pendingId: 6, sessionId });
   if (state.reason || !state.promptEnded) throw Error(state.reason ?? 'acp_incomplete');
   for (const event of events) {
-    if (event.type !== 'config') continue;
-    const config = catalog(JSON.parse(event.raw).params.update.configOptions);
-    if (config.current_model !== model) throw Error('acp_model_unavailable');
-    if (nextConfigStep(config, model, 3n, thinkingLevel).next !== 'submit_prompt')
-      throw Error('acp_thinking_level_unavailable');
+    if (event.type === 'config') confirmPromptConfig(event, model, thinkingLevel);
   }
+  return renderCompletedText(state.text, input, { cwd, selection, turnsBack, trigger, bodyOnly });
+}
+
+export function confirmPromptConfig(event, model, thinkingLevel) {
+  const config = catalog(JSON.parse(event.raw).params.update.configOptions);
+  if (config.current_model !== model) throw Error('acp_model_unavailable');
+  if (nextConfigStep(config, model, 3n, thinkingLevel).next !== 'submit_prompt')
+    throw Error('acp_thinking_level_unavailable');
+}
+
+export function renderCompletedText(text, input, { cwd, selection, turnsBack, trigger, bodyOnly }) {
+  const { draft, question, source_label } = input;
   // An explicit rewrite shows its source even when the host omits the label language.
   let displayLanguage = input.display_language;
   if (bodyOnly) displayLanguage = undefined;
   else if (displayLanguage === undefined && trigger === 'explicit') displayLanguage = language();
-  const result = delivery({ draft, question, candidate: state.text, display_language: displayLanguage, source_label },
+  const result = delivery({ draft, question, candidate: text, display_language: displayLanguage, source_label },
     { cwd, selection, turnsBack, trigger });
   return result.display_text ?? result.text;
 }

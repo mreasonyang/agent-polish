@@ -33,14 +33,12 @@ function checkInstallMessage(output, version, status, lang) {
   assert.match(lines[0], status);
   assert.ok(lines[0].includes(version), lines[0]);
   assert.match(output, /UserPromptSubmit/);
-  assert.match(output, /\/hooks\b/);
+  assert.doesNotMatch(output, /\/hooks\b/);
   if (lang === 'zh') {
-    assert.match(output, /信任/);
-    assert.match(output, /新.*(?:聊天|对话|会话)/);
+    assert.match(output, /未注册/);
     assert.doesNotMatch(output, /\b(?:installed|updated|trust|new chat)\b/i);
   } else {
-    assert.match(output, /\btrust\b/i);
-    assert.match(output, /\bnew (?:chat|conversation|session)\b/i);
+    assert.match(output, /not registered/i);
     assert.doesNotMatch(output, /\p{Script=Han}/u);
   }
   assert.ok(lines.length <= 8, output);
@@ -94,8 +92,17 @@ nativeTest(
   'npm tarball, both Finder launchers, npx from archive, native onboarding and hooks, disabled update, cache backups and uninstall',
   async (t) => {
     const { base, profile, env, invoke, rows, marketplace, snapshot } = isolated(t);
+    const source = join(base, 'release-source');
+    const launchers = ['安装回复润色.command', 'Install Codex Polish.command'];
+    const codexPackageFiles = ['package.json', 'README.md', 'LICENSE', ...launchers]
+      .map(file => join('packages', 'codex-polish', file));
+    for (const entry of ['.agents', 'scripts', PRODUCT, 'package.json',
+      'packages/agy-polish/package.json', ...codexPackageFiles]) {
+      fs.mkdirSync(dirname(join(source, entry)), { recursive: true });
+      fs.cpSync(join(ROOT, entry), join(source, entry), { recursive: true });
+    }
     const [pack] = JSON.parse(
-      invoke('npm', ['pack', '--ignore-scripts', '--json', '--pack-destination', base], { cwd: ROOT })
+      invoke('npm', ['pack', '--workspace', '@kyun.si/codex-polish', '--silent', '--json', '--pack-destination', base], { cwd: source })
     );
     const extraction = join(base, '下载的插件');
     let download = extraction;
@@ -106,17 +113,21 @@ nativeTest(
       invoke('tar', ['-xzf', pack.filename]);
       fs.renameSync(join(base, 'package'), download);
     }
+    for (const launcher of launchers) assert.ok(pack.files.some(file => file.path === launcher));
     const script = join(download, 'scripts/install.mjs');
     env.LC_ALL = 'zh_CN.UTF-8';
     const chinese = windows ? invoke(process.execPath, [script, 'setup']) : invoke(join(download, '安装回复润色.command'), []);
     checkInstallMessage(chinese, pack.version, /安装/, 'zh');
+    assert.match(chinese, /手动润色已开启/);
     checkInstallMessage(invoke(process.execPath, [script, 'update']), pack.version, /更新/, 'zh');
     assert.doesNotMatch(chinese, /GEMINI_API_KEY|aistudio.google.com/);
     assert.match(invoke(process.execPath, [script, 'uninstall']), /已卸载/);
     assert.equal(fs.existsSync(join(profile, NAME)), false);
     env.LC_ALL = 'en_US.UTF-8';
     const englishSetup = () => windows ? invoke(process.execPath, [script, 'setup']) : invoke(join(download, 'Install Codex Polish.command'), []);
-    checkInstallMessage(englishSetup(), pack.version, /\binstalled\b/i, 'en');
+    const english = englishSetup();
+    checkInstallMessage(english, pack.version, /\binstalled\b/i, 'en');
+    assert.match(english, /Manual polishing is on/);
     checkInstallMessage(invoke(process.execPath, [script, 'update']), pack.version, /\bupdated\b/i, 'en');
     const first = snapshot();
     assert.ok(first.startsWith(join(profile,'codex-polish','sources') + sep));
@@ -129,11 +140,7 @@ nativeTest(
     assert.deepEqual(plugin.summary.interface.defaultPrompt, [exampleZh, exampleEn]);
     const { data } = await rpc('hooks/list', { cwds: [base] });
     const hooks = data.flatMap((entry) => entry.hooks).filter((h) => h.pluginId === PLUGIN_ID);
-    assert.deepEqual(
-      hooks.map((h) => h.eventName.toLowerCase()),
-      ['userpromptsubmit']
-    );
-    assert.equal(hooks[0].trustStatus, 'untrusted');
+    assert.deepEqual(hooks, [], 'Manual installs register no native prompt hook');
     await rpc('config/value/write', { keyPath: `plugins.${PLUGIN_ID}.enabled`, value: false, mergeStrategy: 'upsert' });
     const cache = join(profile, 'plugins/cache', MARKET, NAME, pack.version);
     const polishing = join(cache, 'skills/codex-polish');
@@ -211,12 +218,16 @@ nativeTest('settings are shared across directories and uninstall removes all plu
   fs.mkdirSync(second);
   const run = (cwd, args, input) => JSON.parse(invoke(process.execPath, [script, ...args], { cwd, input }));
   const initial = run(first, ['check']);
+  assert.equal(initial.mode, 'manual');
+  assert.ok(!fs.existsSync(join(profile, NAME, 'settings', 'codex-polish.mode')));
   assert.equal(initial.openai_key_configured, false);
   assert.equal(initial.decisions_enabled, false);
   assert.equal(initial.gemini_thinking_level, 'medium');
   const credentials = pathToFileURL(join(dirname(script), 'openai_credentials.mjs')).href;
   invoke(process.execPath, ['--input-type=module', '-e',
     `import {saveOpenAIKey} from ${JSON.stringify(credentials)}; saveOpenAIKey('sk-test-isolated-install');`]);
+  assert.equal(run(second, ['check']).decisions_enabled, false);
+  run(first, ['set-mode', 'auto']);
   assert.equal(run(second, ['check']).decisions_enabled, true);
   run(first, ['set-rewrite-mode', 'turbo']);
   run(first, ['set-model', 'gemini-4-hydrogen', '--thinking-level', 'high']);
@@ -260,6 +271,88 @@ nativeTest('settings are shared across directories and uninstall removes all plu
     for (const file of unrelated) assert.equal(fs.readFileSync(file, 'utf8'), 'keep me');
   }
 });
+nativeTest('updates preserve legacy saved automatic choices and explicit trigger settings', async t => {
+  const fresh = isolated(t);
+  assert.match(fresh.local('doctor'), /When to polish: only when asked/);
+  assert.ok(!fs.existsSync(join(fresh.profile, NAME, 'settings')));
+  const legacyRoot = join(fresh.base, 'legacy release');
+  for (const entry of [INDEX, PRODUCT, 'scripts']) {
+    fs.mkdirSync(dirname(join(legacyRoot, entry)), { recursive: true });
+    fs.cpSync(join(ROOT, entry), join(legacyRoot, entry), { recursive: true });
+  }
+  const manifest = join(legacyRoot, PRODUCT, '.codex-plugin/plugin.json');
+  const metadata = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+  fs.writeFileSync(manifest, JSON.stringify({ ...metadata, version: '0.0.4-beta.3', hooks: './hooks/hooks.json' }));
+
+  const cases = [
+    { name: 'legacy Normal', rewrite: 'normal', expected: 'auto' },
+    { name: 'legacy Turbo', rewrite: 'turbo', expected: 'auto' },
+    { name: 'legacy implicit default', expected: 'manual' },
+    { name: 'explicit auto', mode: 'AUTO', expected: 'auto' },
+    { name: 'explicit Manual', mode: 'MANUAL', rewrite: 'turbo', expected: 'manual' },
+    { name: 'Manual with approved history hook', mode: 'manual', nativeChoice: 'trust', expected: 'manual' },
+    { name: 'automatic with explicitly disabled hook', mode: 'auto', nativeChoice: 'disable', expected: 'auto' },
+    { name: 'explicit Off', mode: 'OFF', rewrite: 'normal', expected: 'off' },
+    { name: 'Manual saved during migration', concurrentMode: 'manual', rewrite: 'turbo', expected: 'manual' },
+    { name: 'new profile with a saved strategy', legacy: false, rewrite: 'turbo', expected: 'manual' }
+  ];
+  const labels = { auto: 'automatic', manual: 'only when asked', off: 'off' };
+  for (const { name, legacy = true, mode, rewrite, concurrentMode, nativeChoice, expected } of cases) {
+    await t.test(name, async t => {
+      const { base, env, profile, invoke, snapshot, local } = isolated(t);
+      if (legacy) invoke(process.execPath, [join(legacyRoot, 'scripts/install.mjs'), 'setup']);
+      else local('setup');
+      const settings = join(profile, NAME, 'settings');
+      const modeFile = join(settings, 'codex-polish.mode');
+      const rewriteFile = join(settings, 'codex-polish.rewrite-mode');
+      if (mode || rewrite) fs.mkdirSync(settings, { recursive: true });
+      if (mode) fs.writeFileSync(modeFile, mode + '\n');
+      if (rewrite) fs.writeFileSync(rewriteFile, rewrite + '\n');
+      const rpc = (method, params) => nativeConfig(method, params, { cwd: base, env, experimental: true });
+      const promptHook = async () => (await rpc('hooks/list', { cwds: [base] })).data[0].hooks.find(h => h.pluginId === PLUGIN_ID);
+      if (nativeChoice) {
+        const hook = await promptHook();
+        const trust = nativeChoice === 'trust';
+        await rpc('config/value/write', {
+          keyPath: 'hooks.state."' + hook.key + '".' + (trust ? 'trusted_hash' : 'enabled'),
+          value: trust ? hook.currentHash : false, mergeStrategy: 'upsert'
+        });
+      }
+      const effectiveBefore = mode?.toLowerCase() ?? (legacy ? 'auto' : 'manual');
+      assert.ok(local('doctor').includes('When to polish: ' + labels[effectiveBefore]));
+      if (mode) assert.equal(fs.readFileSync(modeFile, 'utf8'), mode + '\n');
+      else assert.ok(!fs.existsSync(modeFile));
+
+      if (concurrentMode) {
+        const previousPreferences = join(snapshot(), PRODUCT, 'hooks/preferences.mjs');
+        const beforePublish = `
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          import { spawnSync } from 'node:child_process';
+          const link = fs.linkSync;
+          fs.linkSync = function(source, target) {
+            if (target === 'codex-polish.mode') {
+              const saved = spawnSync(process.execPath, [${JSON.stringify(previousPreferences)}, 'set-mode', ${JSON.stringify(concurrentMode)}], { encoding: 'utf8' });
+              assert.equal(saved.status, 0, saved.stderr);
+            }
+            return link(source, target);
+          };
+        `;
+        invoke(process.execPath, ['--import', 'data:text/javascript,' + encodeURIComponent(beforePublish),
+          join(ROOT, 'scripts/install.mjs'), 'update']);
+      } else local('update');
+      const preferences = join(snapshot(), PRODUCT, 'hooks/preferences.mjs');
+      assert.equal(invoke(process.execPath, [preferences, 'mode']).trim(), expected);
+      assert.equal(Boolean(await promptHook()), nativeChoice ? nativeChoice === 'trust' : expected === 'auto');
+      assert.ok(local('doctor').includes('When to polish: ' + labels[expected]));
+      if (mode || concurrentMode || expected === 'auto')
+        assert.equal(fs.readFileSync(modeFile, 'utf8'), (mode ?? concurrentMode ?? 'auto') + '\n');
+      else assert.ok(!fs.existsSync(modeFile));
+      if (rewrite) assert.equal(fs.readFileSync(rewriteFile, 'utf8'), rewrite + '\n');
+      else assert.ok(!fs.existsSync(rewriteFile));
+    });
+  }
+});
 nativeTest('setup and update respect saved Off and stop prompting for hook trust', (t) => {
   const { local, invoke, snapshot, rows } = isolated(t);
   local('setup');
@@ -274,7 +367,7 @@ nativeTest('setup and update respect saved Off and stop prompting for hook trust
   assert.doesNotMatch(status, /UserPromptSubmit/);
   assert.equal(rows()[0].enabled, true);
   invoke(process.execPath, [preferences, 'set-mode', 'manual']);
-  assert.match(local('doctor'), /To include chat history, trust UserPromptSubmit/);
+  assert.match(local('doctor'), /UserPromptSubmit is not registered/);
 });
 nativeTest('uninstall reports an unreadable ownership database and can be retried', (t) => {
   const { profile, invoke, local } = isolated(t);
@@ -289,23 +382,34 @@ nativeTest('uninstall reports an unreadable ownership database and can be retrie
   assert.match(local('uninstall'), /uninstalled/i);
 });
 nativeTest('native hook trust survives identical content and reports package, editor prompt and hook changes until reviewed', async (t) => {
-  const { base, env, invoke, marketplace } = isolated(t);
+  const { base, env, invoke, marketplace, snapshot } = isolated(t);
   const root = join(base, 'release');
   fs.mkdirSync(dirname(join(root, INDEX)), { recursive: true });
   fs.copyFileSync(join(ROOT, INDEX), join(root, INDEX));
-  fs.cpSync(join(ROOT, PRODUCT), join(root, PRODUCT), { recursive: true });
+  fs.cpSync(join(ROOT, 'plugins'), join(root, 'plugins'), { recursive: true });
   fs.cpSync(join(ROOT, 'scripts'), join(root, 'scripts'), { recursive: true });
-  const install = (action) => invoke(process.execPath, [join(root, 'scripts/install.mjs'), action]);
+  const install = (...args) => invoke(process.execPath, [join(root, 'scripts/install.mjs'), ...args]);
   const rpc = (method, params) => nativeConfig(method, params, { env, cwd: base, experimental: true });
   const hook = async () => (await rpc('hooks/list', { cwds: [base] })).data[0].hooks.find((h) => h.pluginId === PLUGIN_ID);
   // Simulate approval only inside this disposable Codex profile.
   const approve = (h) => rpc('config/value/write', {
     keyPath: 'hooks.state."' + h.key + '".trusted_hash', value: h.currentHash, mergeStrategy: 'upsert'
   });
-  assert.match(install('setup'), /trust UserPromptSubmit/i);
+  await rpc('config/value/write', {
+    keyPath: 'hooks.state."another-plugin".enabled', value: true, mergeStrategy: 'upsert'
+  });
+  assert.match(install('setup'), /UserPromptSubmit is not registered/i);
+  assert.equal(await hook(), undefined);
   const fixedMarket = marketplace();
+  const config = (await rpc('config/read', { includeLayers: false })).config;
+  assert.equal(config.hooks.state['another-plugin'].enabled, true);
+  install('update', '--hook', 'on');
   let initial = await hook();
+  assert.equal(initial.enabled, true);
   assert.equal(initial.trustStatus, 'untrusted');
+  install('setup');
+  assert.equal((await hook()).enabled, true, 'manual opt-in survives setup');
+  invoke(process.execPath, [join(snapshot(), PRODUCT, 'hooks/preferences.mjs'), 'set-mode', 'auto']);
   await approve(initial);
   fs.writeFileSync(join(root, 'README.md'), 'Updated package documentation outside the native plugin.');
   assert.match(install('update'), /Codex trusts UserPromptSubmit/);
@@ -339,6 +443,9 @@ nativeTest('native hook trust survives identical content and reports package, ed
     assert.equal((await hook()).trustStatus, 'trusted');
     initial = changed;
   }
+  install('update', '--hook', 'off');
+  install('update');
+  assert.equal(await hook(), undefined, 'explicit opt-out survives an update in automatic mode');
 });
 nativeTest('a separately registered local marketplace with the same name survives setup and uninstall', t => {
   const { base, cli, invoke, marketplace } = isolated(t);

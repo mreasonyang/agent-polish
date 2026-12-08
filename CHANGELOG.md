@@ -2,6 +2,61 @@
 
 [中文使用说明](docs/README.zh-CN.md) · [English README](README.md)
 
+## 0.0.4
+
+- **两个独立安装包。** Codex Polish 让 Gemini 改写 Codex 回复。Agy Polish 首次推出正式版，让 Codex 改写 Antigravity 回复。每个包单独安装、更新和卸载，升级会沿用已保存的设置。
+- **默认仅手动。** 新安装时两个插件都只在你要求时润色，hook 默认关闭。设置向导还提供按需改写、Turbo、关闭，以及模型和思考等级选择。
+- **原文对照。** 支持改写整条回复或选段。Antigravity 桌面端可展开改写前的原文，Codex 终端可在聊天里要求查看原稿。
+- **Agy Polish 更新。** 修复了首次自动润色的工具加载、常驻 MCP 的更新，以及停用、卸载和安装失败时的状态处理。从旧 beta 升级时，请按安装器提示在已打开的会话中重启 agy-polish MCP 一次。
+
+- **Separate packages.** Codex Polish edits Codex replies with Gemini. Agy Polish makes its stable debut and edits Antigravity replies with Codex. Each package installs, updates, and uninstalls independently. Upgrades retain saved settings.
+- **Manual by default.** Fresh installs polish only on request, with per-turn hooks off. Setup also offers Auto, Turbo, Off, and model and reasoning choices.
+- **Original text.** Rewrite a whole reply or a selected passage. Expand the source text in the Antigravity app or ask to see it in the Codex terminal.
+- **Agy Polish updates.** This release fixes automatic tool loading after setup, MCP reloads, and state handling during disable, uninstall, and failed installs. When upgrading from an older beta, follow the installer’s prompt to restart the agy-polish MCP server once in open sessions.
+
+## Codex Polish / AGY Polish 0.0.4-beta.8
+
+- 新安装默认选中「仅手动」，两个插件的 hook 都关闭。普通提问直接作答，点名「说人话」仍可润色。默认安装后，Codex 新聊天也无需审查润色 hook。
+- Fresh installs default to Manual with both plugins’ hooks off. Ordinary questions get a direct reply, and “say it in plain language” still requests an edit. The default Codex install opens new chats without a polish hook review prompt.
+- 在安装向导选择 Normal 或 Turbo 会启用相应插件的 hook。Codex 仍需用户信任。两个包也支持用 `update --hook on` 或 `update --hook off` 单独切换各自的 hook。
+- Choosing Normal or Turbo in setup enables that plugin’s hook. Codex asks the user to trust it. Both installers also accept `update --hook on` and `update --hook off` to change their own hook independently.
+
+## Codex Polish 0.0.4-beta.5 / AGY Polish 0.0.4-beta.7
+
+- 两个插件共用 Normal 和 Turbo 的内置润色提示词。开启润色后，点名「说人话」会用 Turbo，要求编辑模型按用户的意思改写。自动 Normal 可以保留已经清楚的原稿。
+- Both plugins use the same built-in Normal and Turbo editing prompts. With polishing enabled, an explicit request such as “say it in plain language” uses Turbo and asks the editor to rewrite the draft as requested. Automatic Normal can keep a clear draft as written.
+
+## Codex Polish 0.0.4-beta.4 / AGY Polish 0.0.4-beta.6
+
+- 两个插件的默认模式均为仅手动。普通提问直接作答，点名润色时才调用编辑模型。升级时保留已保存的模式。
+- Both plugins default to Manual. Ordinary questions get a direct reply. The editor runs when you ask for polishing. Upgrades preserve saved mode choices.
+- Antigravity 润色默认使用 `gpt-6.2-sol` 和极高（`xhigh`）思考等级。升级后，旧版留空的默认设置也会采用这组值。手动选过的模型和等级会保留，向导里仍可选择跟随本机 Codex。
+- Antigravity replies now use `gpt-6.2-sol` with Extra High (`xhigh`) reasoning by default. Upgrades apply these defaults to previously unset settings and keep explicit model and effort choices. Setup also offers the option to follow your local Codex settings.
+
+## AGY Polish 0.0.4-beta.5
+
+- Antigravity 的默认 `setup` 恢复四种润色模式，可直接选择 Codex 模型和思考等级。重新运行时会预选已有设置。
+- Antigravity setup again offers all four polishing modes, the Codex model and reasoning effort. Running setup again preselects your saved settings.
+
+## Codex Polish 0.0.4-beta.3
+
+- Codex 的默认 `setup` 恢复四种模式、Gemini 模型和思考等级的选择。Normal 模式下可选择配置 OpenAI 检查或跳过。
+- Codex setup again offers all four polishing modes, the Gemini model and thinking level. Normal mode also offers the optional OpenAI check.
+
+## 0.0.4-beta.2
+
+- 项目更名为 Agent Polish。Codex 用户安装 `@kyun.si/codex-polish`，Antigravity 用户安装 `@kyun.si/agy-polish`。每个包独立管理自己的插件，并沿用旧 beta 保存的设置。
+- 首次设置只需选择自动润色或仅在点名时润色。模型和思考等级沿用已有配置，之后可在对应的聊天里更改。
+- The project is now Agent Polish. Install `@kyun.si/codex-polish` for Codex or `@kyun.si/agy-polish` for Antigravity. Each package manages its own plugin and reuses settings saved by the previous beta.
+- First-time setup offers automatic or on-request polishing. Model and reasoning settings carry over and can be changed in the host chat.
+
+## 0.0.4-beta.1
+
+- 在 Antigravity 中可让 Codex 润色 Gemini 的回复，改稿直接显示在原对话里。支持自动润色、点名改写和选段编辑，Codex 不可用时保留原稿。
+- 安装向导可选 Codex、Antigravity 或两者。`setup`、`doctor`、`update` 和 `uninstall` 支持 `--host codex|agy|both`，两个方向各自保存模式和模型。
+- Codex can now polish Gemini replies in Antigravity and return the edited text to the same chat. It supports automatic edits, explicit requests, and selected passages. If the editor is unavailable, the original draft is kept.
+- Setup lets you choose Codex, Antigravity, or both. The `setup`, `doctor`, `update`, and `uninstall` commands accept `--host codex|agy|both`. Each host keeps its own mode and model preferences.
+
 ## 0.0.3
 
 - 安装时从账号可用的 Gemini 模型中选择，再查询该模型的思考等级。支持固定思考等级的模型，查询时可按 Esc 取消。

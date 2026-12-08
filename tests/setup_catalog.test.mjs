@@ -46,8 +46,12 @@ if (mode === 'oversized-config') {
 const split = ready.indexOf(Buffer.from('霓虹')) + 2;
 fs.appendFileSync(file, ready.subarray(0,split));
 await sleep(75);
-fs.appendFileSync(file, ready.subarray(split));
-if (mode === 'early-switch') fs.appendFileSync(file, frame(4,{configOptions:options(argon)}));
+const remainder = ready.subarray(split);
+// Publish the unsolicited reply with the end of readiness, before the picker can select.
+const batch = mode === 'early-switch'
+  ? Buffer.concat([remainder, Buffer.from(frame(4,{configOptions:options(argon)}))])
+  : remainder;
+fs.appendFileSync(file, batch);
 if (mode === 'exit-after-list') process.exit(0);
 let choice;
 while (!choice) {

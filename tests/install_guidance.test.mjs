@@ -15,6 +15,9 @@ import { rewriteModeSettings } from '../plugins/codex-polish/hooks/rewrite_mode.
 import { catalog } from '../plugins/codex-polish/skills/codex-polish/scripts/acp_models.mjs';
 import { makeProject, windows, homeEnv, useTestProfile } from './hook_fixture.mjs';
 
+const { version } = JSON.parse(fs.readFileSync(new URL('../plugins/codex-polish/.codex-plugin/plugin.json', import.meta.url)));
+const npxCodexPolish = `${windows ? 'npx.cmd' : 'npx'} @kyun.si/codex-polish@${version.includes('-') ? 'beta' : 'latest'}`;
+
 const checks = {
   ui_language: 'en',
   blockers: [],
@@ -43,7 +46,7 @@ test('doctor explains modes, decisions, history, model and Google authentication
     assert.match(defaults, lang === 'en' ? /go straight to Gemini/ : /直接交给 Gemini/);
     assert.match(defaults, lang === 'en' ? /reuses your Antigravity account/ : /复用 Antigravity 里的登录/);
     assert.match(defaults, lang === 'en' ? /Gemini receives up to 2 earlier completed exchanges/ : /Gemini 改写时最多带上最近 2 轮完整问答/);
-    assert.ok(report({ openai_key_malformed: true }).includes(`${windows ? 'npx.cmd' : 'npx'} @kyun.si/codex-polish openai`));
+    assert.ok(report({ openai_key_malformed: true }).includes(npxCodexPolish + ' openai'));
     const withOpenAI = report({ decisions_enabled: true });
     assert.match(
       withOpenAI,
@@ -101,20 +104,21 @@ test('setup reports actionable blockers and offers the relevant official key pag
     }
   }
 });
-test('the first setup screen offers Normal, Turbo, manual and off and restores the terminal after selection', async (t) => {
+test('the first setup screen offers Manual, Auto, Turbo and Off and restores the terminal after selection', async (t) => {
   const down = '\x1b[B', up = '\x1b[A', enter = '\r';
   for (const [name, keys, expected, lang, initiallyRaw, current] of [
-    ['Enter accepts the default', [enter], 'normal', 'en', false],
-    ['Down selects Turbo', [down, enter], 'turbo', 'zh', false],
-    ['Down twice selects manual', [down, down, enter], 'manual', 'en', false],
+    ['Enter accepts the Manual default', [enter], 'manual', 'en', false],
+    ['Down selects Auto', [down, enter], 'normal', 'en', false],
+    ['Down twice selects Turbo', [down, down, enter], 'turbo', 'zh', false],
     ['Down three times selects off', [down, down, down, enter], 'off', 'zh', false],
-    ['Up returns to Normal', [down, up, enter], 'normal', 'en', true],
+    ['Up returns to Manual', [down, up, enter], 'manual', 'en', true],
+    ['Enter keeps the saved Auto selection', [enter], 'normal', 'en', false, 'normal'],
     ['Enter keeps the saved Turbo mode', [enter], 'turbo', 'zh', false, 'turbo'],
     ['Enter keeps the saved manual mode', [enter], 'manual', 'zh', false, 'manual'],
     ['Enter keeps the saved off mode', [enter], 'off', 'en', false, 'off'],
-    ['Up switches saved Turbo back to Normal', [up, enter], 'normal', 'en', false, 'turbo'],
-    ['2 leaves Normal highlighted', ['2', enter], 'normal', 'en', false],
-    ['1 does not confirm a choice', ['1', down, enter], 'turbo', 'en', false],
+    ['Up switches saved Turbo back to Auto', [up, enter], 'normal', 'en', false, 'turbo'],
+    ['2 leaves Manual highlighted', ['2', enter], 'manual', 'en', false],
+    ['1 does not confirm a choice', ['1', down, down, enter], 'turbo', 'en', false],
     ['Escape cancels a pending selection', [down, '\x1b'], null, 'zh', false],
     ['Ctrl+C cancels', ['\x03'], null, 'en', false],
     ['Ctrl+D cancels', ['\x04'], null, 'en', false],
@@ -134,10 +138,11 @@ test('the first setup screen offers Normal, Turbo, manual and off and restores t
       const selection = chooseSetupMode(lang, current, input, output);
       await setImmediate();
       assert.equal(input.isRaw, true);
-      assert.match(display, /Normal/);
-      assert.match(display, /Turbo/);
-      assert.match(display, lang === 'en' ? /manual|when (?:I |you )?(?:ask|request)/i : /手动|要求|点名/);
-      assert.match(display, lang === 'en' ? /off|disable/i : /关闭|停用/);
+      assert.match(display, lang === 'en'
+        ? /Manual · polish only when asked[\s\S]*Auto · rewrite when useful[\s\S]*Turbo[\s\S]*Turn off polishing/
+        : /仅手动 · 只在我要求时润色[\s\S]*自动润色 · 有必要才改写[\s\S]*Turbo[\s\S]*关闭润色/);
+      if (!current) assert.match(display, /❯ ● (?:Manual · polish only when asked \(default\)|仅手动 · 只在我要求时润色（默认）)/);
+      if (current === 'normal') assert.match(display, /❯ ● Auto · rewrite when useful \(current\)/);
       if (current === 'turbo') assert.match(display, /❯ ● Turbo(?:（当前）| \(current\))/);
       assert.match(display, lang === 'en' ? /Enter/i : /回车|Enter/);
       assert.match(display, /↑/);
@@ -191,12 +196,13 @@ test('Normal setup offers a single default skip after model selection and the ma
   useTestProfile(t);
   const enter = '\r', down = '\x1b[B';
   const order = [];
-  const session = { ...checks, rewrite_mode_configured: false, gemini_model_configured: false };
+  const session = { ...checks, mode: 'manual', mode_configured: false, rewrite_mode_configured: false, gemini_model_configured: false };
   const offers = [];
   const options = {
     interactive: true, check: () => session,
     chooseMode() { order.push('mode'); return 'normal'; },
     saveRewriteMode() { session.rewrite_mode_configured = true; },
+    saveTriggerMode(mode) { session.mode = mode; session.mode_configured = true; },
     chooseModel() { order.push('model'); return { model: 'gemini-4-hydrogen', thinkingLevel: 'medium' }; },
     saveModel(selection) {
       assert.deepEqual(selection, { model: 'gemini-4-hydrogen', thinkingLevel: 'medium' });
@@ -525,7 +531,8 @@ test('interactive setup can change saved profile defaults from any launch direct
       process.chdir(project);
       assert.equal(await setup(options), true);
       assert.deepEqual(choices, [['mode', undefined], 'model', ['mode', 'normal'], 'model']);
-      assert.equal(log.mock.callCount(), 0);
+      assert.equal(log.mock.callCount(), 2);
+      assert.ok(log.mock.calls.every(call => /If Antigravity asks you to sign in/.test(call.arguments[0])));
       const defaults = join(profile, 'codex-polish', 'settings');
       assert.equal(fs.readFileSync(join(defaults, 'codex-polish.rewrite-mode'), 'utf8'), 'turbo\n');
       assert.equal(fs.readFileSync(join(defaults, 'codex-polish.model'), 'utf8'), 'gemini-4-argon high\n');
@@ -544,7 +551,7 @@ test('interactive setup can change saved profile defaults from any launch direct
   }
 });
 
-test('interactive setup chooses an unsaved mode before offering to install agy', async (t) => {
+test('setup chooses an unsaved mode before offering to install agy', async (t) => {
   for (const [lang, expected] of [['en', 'normal'], ['zh', 'turbo']]) {
     await t.test(lang, async (t) => {
       const questions = [];
@@ -635,12 +642,13 @@ test('setup can re-enable Normal, Turbo or manual from a disabled profile', asyn
 });
 
 test('setup opens saved choices, never writes on Enter for unchanged settings, and stops when cancelled', async () => {
-  const fresh = { ...checks, rewrite_mode_configured: false, gemini_model_configured: false };
+  const fresh = { ...checks, mode: 'manual', mode_configured: false, rewrite_mode_configured: false, gemini_model_configured: false };
   const savedModel = { model: checks.gemini_model, thinkingLevel: checks.gemini_thinking_level };
   for (const [options, status, selectedMode, selectedModel, expected] of [
     [{ interactive: false }, fresh, null, null, []],
     [{ dependencyOnly: true }, checks, null, null, []],
     [{}, fresh, null, null, ['mode']],
+    [{}, fresh, 'manual', null, ['mode', 'model']],
     [{}, checks, null, null, ['mode']],
     [{}, { ...checks, mode: 'off' }, null, null, ['mode']],
     [{}, { ...checks, mode: 'off' }, 'off', null, ['mode']],
@@ -652,7 +660,8 @@ test('setup opens saved choices, never writes on Enter for unchanged settings, a
     const ok = await showSetupGuidance({
       interactive: true, ...options, check: () => status,
       chooseMode(lang, current) {
-        if (status.mode === 'manual' || status.mode === 'off') assert.equal(current, status.mode);
+        if (status === fresh) assert.equal(current, undefined);
+        else if (status.mode === 'manual' || status.mode === 'off') assert.equal(current, status.mode);
         offered.push('mode');
         return selectedMode;
       },
@@ -720,7 +729,7 @@ test('interactive dependency prompts, opt-ins, browser consent, failure messagin
     return { ok, reads, installs, prompts, opens, text: output.join('\n') };
   }
   let result = await setup({ interactive: false });
-  assert.ok(result.text.includes(`${windows ? 'npx.cmd' : 'npx'} @kyun.si/codex-polish setup --install-agy`));
+  assert.ok(result.text.includes(npxCodexPolish + ' setup --install-agy'));
   assert.match(result.text, /interactive terminal/);
   assert.equal(result.prompts, 0);
   assert.equal(result.installs, 0);

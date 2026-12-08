@@ -316,13 +316,14 @@ test('a title inside an ordinary answer and ambiguous chart text both remain ava
 
 test('the formatter labels user-selected source neutrally and preserves it for later rewrites', () => {
   const script = path.join(plugin, 'skills/codex-polish/scripts/format_reply.mjs');
-  for (const [lang, summary, unchanged] of [['zh', '查看原文', 'Gemini 返回了原文。'], ['en', 'View original text', 'Gemini returned the original text.']]) {
+  for (const [lang, summary, unchanged] of [['zh', '查看改写前的原文', 'Gemini 返回了原文。'], ['en', 'View original text', 'Gemini returned the original text.']]) {
     for (const draft of ['A user-selected excerpt.', 'A quoted example.\n\n<details>\n:::']) {
       const input = { draft, candidate: 'Rewritten excerpt.', display_language: lang, source_label: 'quoted' };
       const { display_text } = json(run(script, [], { input: JSON.stringify(input) }));
       assert.ok(display_text.includes(summary));
       assert.ok(!display_text.includes('GPT'));
       assert.equal(originalReplyText(display_text), draft);
+      if (lang === 'zh') assert.equal(originalReplyText(display_text.replace(summary, '查看原文')), draft);
       const same = formatReply({ ...input, candidate: draft }, { trigger: 'explicit' });
       assert.equal(same.display_text, unchanged + '\n\n' + draft);
       assert.equal(originalReplyText(same.display_text), same.display_text);

@@ -25,6 +25,6 @@
 - 要让 Gemini 默认省略历史问答，可以说“把润色历史设为 0 轮”。只想临时省略时，说“这次润色不带历史”。这时仍可点名重写之前的某条回复。受信任的 hook 会在本机保存会话位置与轮次。为再次定位原稿，本地缓存记录来源类型、相关轮次和已展示回复的指纹，不存草稿正文。
 - 说“以后只用 Gemini 改写”，即可关闭当前 Codex 配置下的 OpenAI 检查。
 
-默认只用 Gemini。可选的 OpenAI Decisions API 检查使用你在安装器的隐藏输入框中填写的密钥，保存在当前 Codex 配置的 `$CODEX_HOME/codex-polish/credentials/openai.key`。可运行 `npx @kyun.si/codex-polish@beta openai`（Windows PowerShell 中使用 `npx.cmd`）移除本地副本，卸载时也会删除。插件会忽略 `OPENAI_API_KEY`。[凭据指南](plugins/codex-polish/skills/codex-polish-setup/references/credentials.md#选配-openai-decisions-api)
+默认只用 Gemini。可选的 OpenAI Decisions API 检查使用你在安装器的隐藏输入框中填写的密钥，保存在当前 Codex 配置的 `$CODEX_HOME/codex-polish/credentials/openai.key`。可运行 `npx @kyun.si/codex-polish@latest openai`（Windows PowerShell 中使用 `npx.cmd`）移除本地副本，卸载时也会删除。插件会忽略 `OPENAI_API_KEY`。[凭据指南](plugins/codex-polish/skills/codex-polish-setup/references/credentials.md#选配-openai-decisions-api)
 
 如果密钥或令牌可能已经泄露，请到相应服务商处撤销受影响的凭据，并在使用它的配置中换用新凭据。

@@ -7,7 +7,7 @@ Use Gemini to polish Codex replies. The rewrite appears in the same conversation
 Install Node.js 22.16 or later and the Codex CLI with plugin support. Gemini rewrites use the Antigravity CLI (`agy`) and your Antigravity sign-in. The setup wizard can help install `agy`. [Codex CLI guide](https://developers.openai.com/codex/cli/)
 
 ```sh
-npx @kyun.si/codex-polish@beta setup
+npx @kyun.si/codex-polish@latest setup
 ```
 
 In Windows PowerShell, use `npx.cmd` in place of `npx`.
@@ -19,9 +19,9 @@ Gemini receives the draft and its question for a full reply rewrite. A trusted h
 ## Maintenance
 
 ```sh
-npx @kyun.si/codex-polish@beta doctor
-npx @kyun.si/codex-polish@beta update
-npx @kyun.si/codex-polish@beta uninstall
+npx @kyun.si/codex-polish@latest doctor
+npx @kyun.si/codex-polish@latest update
+npx @kyun.si/codex-polish@latest uninstall
 ```
 
 `update` keeps your Codex Polish settings. `uninstall` removes them, including any custom prompt and OpenAI API key saved by the plugin.

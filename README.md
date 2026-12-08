@@ -8,10 +8,10 @@ Agent Polish provides two plugins. Install **Codex Polish** to have Gemini edit 
 
 Install on the machine where you chat. Both plugins use **Node.js 22.16+**, the [Codex CLI](https://developers.openai.com/codex/cli/) and the [Antigravity CLI](https://antigravity.google/docs/cli). Each npm command installs the plugin for one host. In Windows PowerShell, use `npx.cmd` in place of `npx`.
 
-| Where you chat | Install from the beta channel | Editor |
+| Where you chat | Install from npm | Editor |
 | --- | --- | --- |
-| Codex | `npx @kyun.si/codex-polish@beta setup` | Gemini |
-| Antigravity | `npx @kyun.si/agy-polish@beta setup` | Codex |
+| Codex | `npx @kyun.si/codex-polish@latest setup` | Gemini |
+| Antigravity | `npx @kyun.si/agy-polish@latest setup` | Codex |
 
 From a source checkout, run `node scripts/install.mjs setup` for Codex or `node scripts/agy-cli.mjs setup` for Antigravity. Both installers put **Manual · polish only when asked** first and select it for new profiles. With this default, both plugins’ per-turn hooks are off. Press Enter to keep it, or select **Auto · rewrite when useful**, Turbo, or Off. A saved mode is preselected on your next setup. With polishing on, Codex users can choose a Gemini model and thinking level, and Antigravity users can choose a Codex model and reasoning effort. Run both installers if you use both hosts. Each plugin uses its existing settings, including settings saved by the combined `0.0.4-beta.1` installer.
 
@@ -46,7 +46,7 @@ During automatic polishing, you see only the draft if OpenAI Decisions keeps it 
 
 ### Optional OpenAI Decisions API for Gemini rewrites
 
-Auto mode uses Gemini directly by default. To ask OpenAI whether a draft needs a rewrite, run `npx @kyun.si/codex-polish@beta openai` and enter the key at the hidden terminal prompt. The check sends the current question, draft and any custom polishing prompt to OpenAI and incurs API usage on the project that owns the key. The same command replaces or removes the key. [Credentials guide](plugins/codex-polish/skills/codex-polish-setup/references/credentials.en.md#optional-openai-decisions-api)
+Auto mode uses Gemini directly by default. To ask OpenAI whether a draft needs a rewrite, run `npx @kyun.si/codex-polish@latest openai` and enter the key at the hidden terminal prompt. The check sends the current question, draft and any custom polishing prompt to OpenAI and incurs API usage on the project that owns the key. The same command replaces or removes the key. [Credentials guide](plugins/codex-polish/skills/codex-polish-setup/references/credentials.en.md#optional-openai-decisions-api)
 
 ## Useful chat prompts in Codex
 
@@ -77,9 +77,9 @@ Run maintenance commands for the plugin you installed.
 
 | Action | Codex | Antigravity |
 | --- | --- | --- |
-| Check setup | `npx @kyun.si/codex-polish@beta doctor` | `npx @kyun.si/agy-polish@beta doctor` |
-| Update while keeping settings | `npx @kyun.si/codex-polish@beta update` | `npx @kyun.si/agy-polish@beta update` |
-| Uninstall | `npx @kyun.si/codex-polish@beta uninstall` | `npx @kyun.si/agy-polish@beta uninstall` |
+| Check setup | `npx @kyun.si/codex-polish@latest doctor` | `npx @kyun.si/agy-polish@latest doctor` |
+| Update while keeping settings | `npx @kyun.si/codex-polish@latest update` | `npx @kyun.si/agy-polish@latest update` |
+| Uninstall | `npx @kyun.si/codex-polish@latest uninstall` | `npx @kyun.si/agy-polish@latest uninstall` |
 
 Updating AgY Polish keeps its settings. Uninstalling removes its polishing settings so the next installation starts in Manual.
 

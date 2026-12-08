@@ -2,6 +2,18 @@
 
 [中文使用说明](docs/README.zh-CN.md) · [English README](README.md)
 
+## 0.0.4
+
+- **两个独立安装包。** Codex Polish 让 Gemini 改写 Codex 回复。Agy Polish 首次推出正式版，让 Codex 改写 Antigravity 回复。每个包单独安装、更新和卸载，升级会沿用已保存的设置。
+- **默认仅手动。** 新安装时两个插件都只在你要求时润色，hook 默认关闭。设置向导还提供按需改写、Turbo、关闭，以及模型和思考等级选择。
+- **原文对照。** 支持改写整条回复或选段。Antigravity 桌面端可展开改写前的原文，Codex 终端可在聊天里要求查看原稿。
+- **Agy Polish 更新。** 修复了首次自动润色的工具加载、常驻 MCP 的更新，以及停用、卸载和安装失败时的状态处理。从旧 beta 升级时，请按安装器提示在已打开的会话中重启 agy-polish MCP 一次。
+
+- **Separate packages.** Codex Polish edits Codex replies with Gemini. Agy Polish makes its stable debut and edits Antigravity replies with Codex. Each package installs, updates, and uninstalls independently. Upgrades retain saved settings.
+- **Manual by default.** Fresh installs polish only on request, with per-turn hooks off. Setup also offers Auto, Turbo, Off, and model and reasoning choices.
+- **Original text.** Rewrite a whole reply or a selected passage. Expand the source text in the Antigravity app or ask to see it in the Codex terminal.
+- **Agy Polish updates.** This release fixes automatic tool loading after setup, MCP reloads, and state handling during disable, uninstall, and failed installs. When upgrading from an older beta, follow the installer’s prompt to restart the agy-polish MCP server once in open sessions.
+
 ## Codex Polish / AGY Polish 0.0.4-beta.8
 
 - 新安装默认选中「仅手动」，两个插件的 hook 都关闭。普通提问直接作答，点名「说人话」仍可润色。默认安装后，Codex 新聊天也无需审查润色 hook。

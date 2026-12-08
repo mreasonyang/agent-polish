@@ -7,7 +7,7 @@ Use Codex to polish Antigravity replies. The rewrite appears in the same convers
 Install Node.js 22.16 or later, the Antigravity CLI with native plugin support and the Codex CLI. AGY Polish uses the model provider configured in Codex. If you use an OpenAI account, run `codex login` to sign in. [Antigravity CLI guide](https://antigravity.google/docs/cli) · [Codex CLI guide](https://developers.openai.com/codex/cli/)
 
 ```sh
-npx @kyun.si/agy-polish@beta setup
+npx @kyun.si/agy-polish@latest setup
 ```
 
 In Windows PowerShell, use `npx.cmd` in place of `npx`.
@@ -23,9 +23,9 @@ For a full reply rewrite, your Codex provider receives the current draft, its qu
 ## Maintenance
 
 ```sh
-npx @kyun.si/agy-polish@beta doctor
-npx @kyun.si/agy-polish@beta update
-npx @kyun.si/agy-polish@beta uninstall
+npx @kyun.si/agy-polish@latest doctor
+npx @kyun.si/agy-polish@latest update
+npx @kyun.si/agy-polish@latest uninstall
 ```
 
 Updates keep your polishing settings. Changes to the polishing logic take effect on the next request. If the installer asks for a one-time restart after changing the MCP entry point, open `/mcp` in the terminal or **Customizations → Installed → MCP Servers** in the app and choose **Restart** for agy-polish. [Antigravity MCP guide](https://antigravity.google/docs/mcp/)

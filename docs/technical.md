@@ -6,7 +6,7 @@ Agent Polish 的两个插件支持 Windows、macOS 和 Linux。本地脚本使�
 
 ## 在 Antigravity 中调用 Codex
 
-运行 `npx @kyun.si/agy-polish@beta setup` 安装 Antigravity 插件。源码入口是 `node scripts/agy-cli.mjs setup`。插件提供 `/polish`、聊天设置入口及本地 MCP 工具 `polish_reply`。Gemini 在交付最终消息前将拟好的草稿作为工具参数。工具通过标准输入向本机 Codex CLI 提交编辑材料，成功后将完整正文交回同一轮聊天。编辑通常使用 `codex exec`，需要在内存中衔接 ChatGPT 登录时则使用临时的 Codex app-server 会话。
+运行 `npx @kyun.si/agy-polish@latest setup` 安装 Antigravity 插件。源码入口是 `node scripts/agy-cli.mjs setup`。插件提供 `/polish`、聊天设置入口及本地 MCP 工具 `polish_reply`。Gemini 在交付最终消息前将拟好的草稿作为工具参数。工具通过标准输入向本机 Codex CLI 提交编辑材料，成功后将完整正文交回同一轮聊天。编辑通常使用 `codex exec`，需要在内存中衔接 ChatGPT 登录时则使用临时的 Codex app-server 会话。
 
 Antigravity 的模式、Codex 模型和推理强度保存在 `~/.gemini/config/agy-polish/settings.json`。安装器和聊天设置共用这些值。可通过 `CODEX_POLISH_AGY_SETTINGS_DIR` 指定独立的设置目录，相对路径从用户主目录解析。默认仅手动，只有点名润色才调用 Codex。Normal 让 Codex 按需保留清楚的原稿，Turbo 请求改写，关闭时保留模型设置。
 
@@ -114,7 +114,7 @@ Codex agent 用宿主进程工具直接启动官方 `agy acp` 并逐条发送请
 
 ## 安装、更新和卸载
 
-在任意目录运行 `npx @kyun.si/codex-polish@beta setup` 即可从 npm 安装 Codex Polish。检查插件设置和本地环境可运行 `npx @kyun.si/codex-polish@beta doctor`，更新和卸载可运行 `npx @kyun.si/codex-polish@beta update` 和 `npx @kyun.si/codex-polish@beta uninstall`。Windows PowerShell 中使用 `npx.cmd`。从 GitHub 源码安装时，在仓库根目录运行 `node scripts/install.mjs setup`，其余子命令相同。[安装步骤](README.zh-CN.md#快速开始)
+在任意目录运行 `npx @kyun.si/codex-polish@latest setup` 即可从 npm 安装 Codex Polish。检查插件设置和本地环境可运行 `npx @kyun.si/codex-polish@latest doctor`，更新和卸载可运行 `npx @kyun.si/codex-polish@latest update` 和 `npx @kyun.si/codex-polish@latest uninstall`。Windows PowerShell 中使用 `npx.cmd`。从 GitHub 源码安装时，在仓库根目录运行 `node scripts/install.mjs setup`，其余子命令相同。[安装步骤](README.zh-CN.md#快速开始)
 
 macOS 用户也可以解压 Codex Polish 安装包，在 Finder 中双击安装脚本。交互式 `setup` 直接列出 Normal、Turbo、仅手动和关闭。开启润色后可以接着选 Gemini 模型和思考等级。之后可重跑 `setup`，或在 Codex 聊天里说“配置回复润色”。[Finder 安装脚本](../安装回复润色.command)
 
@@ -122,7 +122,7 @@ macOS 用户也可以解压 Codex Polish 安装包，在 Finder 中双击安装�
 
 安装器为每份 Codex 配置注册一个本地市场。更新时先准备并校验新快照，然后原子替换市场清单，再请 Codex 刷新插件缓存。刷新失败时会恢复原快照和启用状态。Codex 判断 hook 信任时会核对已安装插件的内容，所以即使命令没变，内置提示词或配置指南的改动也可能触发重新确认。默认手动安装时，插件清单中的 hook 列表为空。向导选择 Normal 或 Turbo，或显式运行 `update --hook on`，才会在安装副本里注册随包提供的处理程序。普通更新保留此选择。hook 的信任由 Codex 管理。安装器和 `doctor` 都从 `hooks/list` 读取实际状态。
 
-普通模式默认直接调用 Gemini。如需启用 OpenAI Decisions API 检查，可在运行插件的机器上使用同一份 Codex 配置，运行 `npx @kyun.si/codex-polish@beta openai` 管理密钥。Windows PowerShell 中使用 `npx.cmd`。终端隐藏输入，密钥保存在 `$CODEX_HOME/codex-polish/credentials/openai.key`。插件会忽略 `OPENAI_API_KEY`。[密钥设置与 API 计费](../plugins/codex-polish/skills/codex-polish-setup/references/credentials.md#选配-openai-decisions-api)
+普通模式默认直接调用 Gemini。如需启用 OpenAI Decisions API 检查，可在运行插件的机器上使用同一份 Codex 配置，运行 `npx @kyun.si/codex-polish@latest openai` 管理密钥。Windows PowerShell 中使用 `npx.cmd`。终端隐藏输入，密钥保存在 `$CODEX_HOME/codex-polish/credentials/openai.key`。插件会忽略 `OPENAI_API_KEY`。[密钥设置与 API 计费](../plugins/codex-polish/skills/codex-polish-setup/references/credentials.md#选配-openai-decisions-api)
 
 卸载会移除插件和专用市场，清除会话指针，删除当前 Codex 配置保存的所有润色设置、自定义提示词和 OpenAI 密钥，并清除旧版留下的空锁文件和空插件目录。旧版曾在个别目录登记的设置文件若仍在原位，卸载时也会删除，包括 Git 跟踪的文件和后来被就地修改的文件。你自己放进去的无关文件和共用的 `agy` 会保留。
 

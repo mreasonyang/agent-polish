@@ -8,10 +8,10 @@ Agent Polish 提供两个插件。在 Codex 里聊天就装 **Codex Polish**，�
 
 在聊天的电脑上安装。两种插件都需要 **Node.js 22.16+**、[Codex CLI](https://developers.openai.com/codex/cli/) 和 [Antigravity CLI](https://antigravity.google/docs/cli)。根据你使用的聊天工具运行对应命令。Windows PowerShell 请将 `npx` 换成 `npx.cmd`。
 
-| 在哪里聊天 | 安装 beta 版 | 由谁润色 |
+| 在哪里聊天 | 从 npm 安装 | 由谁润色 |
 | --- | --- | --- |
-| Codex | `npx @kyun.si/codex-polish@beta setup` | Gemini |
-| Antigravity | `npx @kyun.si/agy-polish@beta setup` | Codex |
+| Codex | `npx @kyun.si/codex-polish@latest setup` | Gemini |
+| Antigravity | `npx @kyun.si/agy-polish@latest setup` | Codex |
 
 从源码试用时，在仓库根目录运行 `node scripts/install.mjs setup` 配置 Codex，或运行 `node scripts/agy-cli.mjs setup` 配置 Antigravity。首次安装时，两个向导都把**仅手动 · 只在我要求时润色**放在第一位并默认选中。保留这个默认选项时，两个插件的逐轮 hook 都是关闭的。直接按回车即可保留，也可以选择**自动润色 · 有必要才改写**、Turbo 或关闭。再次运行会预选已保存的模式。开启润色后，Codex 用户可以选 Gemini 模型和思考等级，Antigravity 用户可以选 Codex 模型和思考等级。两个聊天工具都用，就分别运行两次安装。两个插件独立保存设置，也会沿用旧版 `0.0.4-beta.1` 安装器保存的配置。
 
@@ -46,7 +46,7 @@ Codex 交互终端在改稿末尾显示一行提示。回复 **“查看原稿�
 
 ### 使用 Gemini 时可选的 OpenAI Decisions API
 
-按需改写默认直接使用 Gemini。若想让 OpenAI 判断草稿是否需要改写，运行 `npx @kyun.si/codex-polish@beta openai`，在终端隐藏提示中输入密钥。这项检查会将本轮问题、草稿和已保存的自定义润色提示词发给 OpenAI，API 用量计入密钥所属的项目。再次运行同一条命令可以更换或移除密钥。[凭据指南](../plugins/codex-polish/skills/codex-polish-setup/references/credentials.md#选配-openai-decisions-api)
+按需改写默认直接使用 Gemini。若想让 OpenAI 判断草稿是否需要改写，运行 `npx @kyun.si/codex-polish@latest openai`，在终端隐藏提示中输入密钥。这项检查会将本轮问题、草稿和已保存的自定义润色提示词发给 OpenAI，API 用量计入密钥所属的项目。再次运行同一条命令可以更换或移除密钥。[凭据指南](../plugins/codex-polish/skills/codex-polish-setup/references/credentials.md#选配-openai-decisions-api)
 
 ## Codex 中的常用聊天指令
 
@@ -77,9 +77,9 @@ Codex 交互终端在改稿末尾显示一行提示。回复 **“查看原稿�
 
 | 操作 | Codex | Antigravity |
 | --- | --- | --- |
-| 检查配置 | `npx @kyun.si/codex-polish@beta doctor` | `npx @kyun.si/agy-polish@beta doctor` |
-| 保留设置并更新 | `npx @kyun.si/codex-polish@beta update` | `npx @kyun.si/agy-polish@beta update` |
-| 卸载 | `npx @kyun.si/codex-polish@beta uninstall` | `npx @kyun.si/agy-polish@beta uninstall` |
+| 检查配置 | `npx @kyun.si/codex-polish@latest doctor` | `npx @kyun.si/agy-polish@latest doctor` |
+| 保留设置并更新 | `npx @kyun.si/codex-polish@latest update` | `npx @kyun.si/agy-polish@latest update` |
+| 卸载 | `npx @kyun.si/codex-polish@latest uninstall` | `npx @kyun.si/agy-polish@latest uninstall` |
 
 更新 AgY Polish 会保留润色设置。卸载会删除这些设置，下次安装默认选中「仅手动」。
 
